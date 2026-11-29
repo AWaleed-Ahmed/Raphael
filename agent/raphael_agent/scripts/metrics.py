@@ -6,6 +6,7 @@ import argparse
 import json
 import sys
 
+from raphael_agent.store import open_run_store
 from raphael_agent.metrics import summarize_store
 from raphael_agent.store import RunStore
 
@@ -18,7 +19,7 @@ def main(argv: list[str] | None = None) -> int:
         help="Print full JSON summary",
     )
     args = parser.parse_args(argv)
-    summary = summarize_store(RunStore())
+    summary = summarize_store(open_run_store())
     if args.json:
         print(json.dumps(summary, indent=2, default=str))
         return 0

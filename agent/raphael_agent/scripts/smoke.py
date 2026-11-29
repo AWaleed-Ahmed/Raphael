@@ -8,6 +8,7 @@ import sys
 import uuid
 from pathlib import Path
 
+from raphael_agent.store import open_run_store
 from raphael_agent.graph import initial_run_state, run_stub_graph
 from raphael_agent.ingest import accept_and_run_graph, normalize_failed_run_event
 from raphael_agent.sandbox_client import SandboxClient
@@ -71,7 +72,7 @@ def main(argv: list[str] | None = None) -> int:
         event["run_id"] = f"asmoke-{uuid.uuid4().hex[:10]}"
 
     if args.via_ingest:
-        store = RunStore()
+        store = open_run_store()
         decision, final = accept_and_run_graph(
             event, store=store, sandbox_mode=mode
         )

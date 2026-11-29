@@ -7,6 +7,7 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
+from raphael_agent.store import open_run_store
 from raphael_agent.store import RunStore
 from raphael_agent.timeutil import utc_now
 
@@ -38,7 +39,7 @@ def summarize_store(
     run_filter: Callable[[dict[str, Any]], bool] | None = None,
 ) -> dict[str, Any]:
     """Aggregate lightweight operator metrics from durable RunStore docs."""
-    store = store or RunStore()
+    store = store or open_run_store()
     runs_total = 0
     duration_total = 0.0
     duration_count = 0

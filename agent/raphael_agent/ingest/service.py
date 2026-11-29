@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from typing import Any
 
+from raphael_agent.store import open_run_store
 from raphael_agent.graph.state import append_audit, initial_run_state
 from raphael_agent.timeutil import utc_now
 from raphael_agent.ingest.fingerprint import build_fingerprint
@@ -71,7 +72,7 @@ def accept_normalized_event(
 
     Returns ``(ingest_decision, run_state_or_none)``.
     """
-    store = store or RunStore()
+    store = store or open_run_store()
     seed = dict(seed)
     if not seed.get("failure_fingerprint"):
         seed["failure_fingerprint"] = build_fingerprint(seed)
@@ -190,7 +191,7 @@ def accept_and_run_graph(
     """Ingest then invoke the stub graph when accepted (smoke / optional webhook mode)."""
     from raphael_agent.graph import run_stub_graph
 
-    store = store or RunStore()
+    store = store or open_run_store()
     decision, run = accept_failed_run_event(
         event,
         store=store,

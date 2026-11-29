@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 from typing import Any, Literal
 
+from raphael_agent.store import open_run_store
 from raphael_agent.budgets import check_budgets
 from raphael_agent.diagnosis import diagnose
 from raphael_agent.evidence import collect_evidence
@@ -1369,7 +1370,7 @@ def _maybe_terminal_comment(state: RunState, updates: dict[str, Any]) -> None:
 def _persist_graph_outcome(state: RunState) -> None:
     """Report storage failures without logging payloads or exception messages."""
     try:
-        RunStore().save_run(for_run_record_validation(state))
+        open_run_store().save_run(for_run_record_validation(state))
     except Exception:  # Storage failure policy is separate from report validation.
         logging.getLogger(__name__).error("Run outcome persistence failed")
 

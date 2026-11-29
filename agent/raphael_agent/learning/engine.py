@@ -8,6 +8,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
+from raphael_agent.store import open_run_store
 from raphael_agent.feedback import JsonlFeedbackRecorder
 from raphael_agent.learning.config import (
     max_confidence_delta,
@@ -79,7 +80,7 @@ def build_learning_snapshot(
 ) -> dict[str, Any]:
     """Aggregate feedback into a schema-valid learning_snapshot."""
     rows = feedback_rows if feedback_rows is not None else JsonlFeedbackRecorder().read_all()
-    run_list = runs if runs is not None else RunStore().list_runs()
+    run_list = runs if runs is not None else open_run_store().list_runs()
     runs_by_id = {r["run_id"]: r for r in run_list if r.get("run_id")}
     threshold = min_n if min_n is not None else min_samples()
 
