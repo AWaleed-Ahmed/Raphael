@@ -21,3 +21,5 @@ starlette>=0.38
 uvicorn>=0.30
 # Vercel mode only: Postgres driver for the Supabase-backed stores.
 psycopg[binary]>=3.2
+# Vercel mode only: AES-256-GCM for the connector fix loop's stored final patch.
+cryptography>=43.0
