@@ -133,8 +133,13 @@ class SqliteRunStore(RunStore):
 
 
 def open_run_store(root: Path | None = None) -> RunStore:
-    """Factory: JSON (default) or SQLite when RAPHAEL_AGENT_STORE=sqlite."""
+    """Factory: JSON (default), SQLite (RAPHAEL_AGENT_STORE=sqlite) or Supabase (=supabase)."""
     mode = os.environ.get("RAPHAEL_AGENT_STORE", "json").strip().lower()
+    if mode == "supabase":
+        # Vercel mode: state in Postgres; ``root`` is ignored (no local disk).
+        from raphael_agent.store.supabase_run_store import SupabaseRunStore
+
+        return SupabaseRunStore()
     if mode in {"sqlite", "sql", "db"}:
         return SqliteRunStore(root=root)
     return RunStore(root=root)
