@@ -28,6 +28,7 @@ def test_graph_invalid_report_fails_closed_and_persists(tmp_path, monkeypatch, c
     state = {"run_id": "validation-risk", "status": status, "audit_events": [],
              "escalation_report": invalid_report()}
     monkeypatch.setattr(nodes, "RunStore", lambda: store)
+    monkeypatch.setattr(nodes, "open_run_store", lambda: store)
     def forbidden_publish(state):
         pytest.fail("Invalid reports must never reach publish")
     monkeypatch.setattr(nodes, "publish", forbidden_publish)
@@ -63,6 +64,7 @@ def test_node_boundary_rejects_report_immediately_after_construction():
 def test_publication_budget_report_is_validated_before_persistence(tmp_path, monkeypatch, store_type):
     store = store_type(tmp_path)
     monkeypatch.setattr(nodes, "RunStore", lambda: store)
+    monkeypatch.setattr(nodes, "open_run_store", lambda: store)
     monkeypatch.setattr(nodes, "_budget_halt_updates", lambda *args: {
         "status": "escalated", "escalation_report": invalid_report(),
     })
