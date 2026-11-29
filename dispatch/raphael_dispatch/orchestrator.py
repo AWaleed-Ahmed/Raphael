@@ -136,6 +136,7 @@ class Orchestrator:
         """Restore valid pending jobs, terminalizing persisted jobs whose lease already expired."""
         current = (now or self.clock()).astimezone(timezone.utc)
         terminals: list[dict[str, Any]] = []
+        terminals.extend(getattr(self._state_lock, "refresh_terminals", []))  # Vercel mode
         assert self.store is not None
         for state in self.store.iter_runs():
             if not self._is_active_dispatch_state(state):
@@ -600,6 +601,7 @@ class Orchestrator:
         """Terminalize silent jobs whose connector lease has expired."""
         current = (now or self.clock()).astimezone(timezone.utc)
         terminals: list[dict[str, Any]] = []
+        terminals.extend(getattr(self._state_lock, "refresh_terminals", []))  # Vercel mode
         for state in list(self.jobs.values()):
             if not self._is_active_dispatch_state(state):
                 continue

@@ -12,9 +12,8 @@ what the lock is, so no orchestrator method changes:
   its ``updated_at`` still matches the database (so this instance's in-memory
   patch payloads survive); anything another instance advanced is reloaded, and
   jobs finished elsewhere are dropped;
-- reloaded jobs go through the same fail-closed rules as ``rehydrate`` (expired
-  lease, lost patch context), and expired leases are reaped on every
-  transaction, so no background reaper is needed;
+- reloaded jobs whose lease already expired fail closed, as in ``rehydrate``;
+  jobs whose patch payloads exist only on another instance stay uncached;
 - exit commits. Every ``_save`` inside the method joins the same transaction.
 
 Selected with RAPHAEL_DISPATCH_STATE=supabase (requires RAPHAEL_DATABASE_URL).
@@ -43,6 +42,9 @@ class SharedStateLock:
         self._local = threading.RLock()
         self._depth = 0
         self._transaction: Any | None = None
+        # Terminal messages produced while refreshing; rehydrate() and
+        # reap_expired() return them so their results match single-process mode.
+        self.refresh_terminals: list[dict[str, Any]] = []
 
     def __enter__(self) -> "SharedStateLock":
         from raphael_agent.store.supabase_db import transaction
@@ -53,6 +55,7 @@ class SharedStateLock:
             context = transaction()
             try:
                 conn = context.__enter__()
+                self.refresh_terminals = []
                 conn.execute("SELECT pg_advisory_xact_lock(%s)", (ORCHESTRATOR_LOCK_KEY,))
                 self._refresh()
             except BaseException as error:
@@ -76,24 +79,33 @@ class SharedStateLock:
     def _refresh(self) -> None:
         orch = self._orchestrator
         now = orch.clock().astimezone(timezone.utc)
+        stored_runs = {state["run_id"]: state for state in orch.store.iter_runs()}
         active = {
-            state["run_id"]: state
-            for state in orch.store.iter_runs()
+            job_id: state
+            for job_id, state in stored_runs.items()
             if orch._is_active_dispatch_state(state)
         }
         for job_id in list(orch.jobs):
-            cached, stored = orch.jobs[job_id], active.get(job_id)
-            if stored is None or stored.get("updated_at") != cached.get("updated_at"):
+            cached, stored = orch.jobs[job_id], stored_runs.get(job_id)
+            if stored is None:
                 del orch.jobs[job_id]
+            elif stored.get("updated_at") != cached.get("updated_at"):
+                # Another instance advanced it: reload below if still active,
+                # otherwise keep its finished row, as the single-process cache does.
+                if job_id in active:
+                    del orch.jobs[job_id]
+                else:
+                    orch.jobs[job_id] = stored
         for job_id, state in active.items():
             if job_id in orch.jobs:
                 continue
             if orch._lease_is_expired(state, now):
-                orch._expire_lease(state)
+                self.refresh_terminals.append(orch._expire_lease(state))
                 continue
             if state["dispatch"].get("patch_payloads_omitted"):
-                orch._lost_patch_context(state)
+                # Its patch bytes live only in the instance that issued it; leave
+                # it uncached so intake()/rehydrate() apply their usual rules.
                 continue
             orch.jobs[job_id] = state
-        # Request-driven reaping of cached jobs whose lease lapsed meanwhile.
-        orch.reap_expired()
+        # Cached jobs are reaped by reap_expired() exactly as in single-process
+        # mode; calling it from every request is phase 5 (RAPHAEL_RUNTIME=vercel).
