@@ -34,4 +34,10 @@ def _vercel_mode_shared_state(monkeypatch):
     monkeypatch.setenv("RAPHAEL_DISPATCH_STATE", "supabase")
     with psycopg.connect(_TEST_DB_URL, autocommit=True) as conn:
         conn.execute("TRUNCATE raphael_core.runs, raphael_core.decisions, raphael_core.raw_events RESTART IDENTITY")
+        # Phase 3b: the encrypted final patches of the connector fix loop.
+        conn.execute("TRUNCATE raphael_core.final_patches")
+    if not os.environ.get("RAPHAEL_PATCH_ENCRYPTION_KEY"):
+        import base64
+
+        monkeypatch.setenv("RAPHAEL_PATCH_ENCRYPTION_KEY", base64.b64encode(os.urandom(32)).decode())
     yield
