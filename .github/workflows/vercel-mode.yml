@@ -52,3 +52,40 @@ jobs:
             psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$file"
             echo "::endgroup::"
           done
+
+  core-without-ml:
+    name: Core boots without local-ML packages (phase 1)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install exactly what Vercel installs
+        run: |
+          python -m venv /tmp/vercel-env
+          /tmp/vercel-env/bin/python -m pip install --require-hashes -r requirements-bootstrap.txt
+          /tmp/vercel-env/bin/python -m pip install -r requirements-vercel.txt
+          /tmp/vercel-env/bin/python -m pip install --no-deps ./agent ./dispatch
+      - name: Local-ML packages are absent
+        run: |
+          for module in numpy scipy sklearn joblib; do
+            if /tmp/vercel-env/bin/python -c "import $module" 2>/dev/null; then
+              echo "::error::$module is installed in the Vercel environment"; exit 1
+            fi
+          done
+      - name: Boot core and serve /health
+        env:
+          RAPHAEL_MODEL_ENABLED: "0"
+        run: |
+          /tmp/vercel-env/bin/python - <<'PY'
+          import run
+          from starlette.testclient import TestClient
+          response = TestClient(run.create_app()).get("/health")
+          assert response.status_code == 200, response.text
+          print("health ok")
+          PY
+      - name: Phase 1 tests
+        working-directory: agent
+        run: /tmp/vercel-env/bin/python -m pytest -q tests/test_vercel_mode_core_without_ml.py
