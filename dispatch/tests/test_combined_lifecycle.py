@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from starlette.testclient import TestClient
 
-from raphael_agent.store import RunStore
+from raphael_agent.store import RunStore, open_run_store
 from raphael_dispatch.orchestrator import Orchestrator
 
 
@@ -67,6 +67,7 @@ def test_combined_run_app_rehydrates_and_reaps_automatically(tmp_path: Path, mon
     # Seed a persisted job before the production app is constructed.  The app's
     # lifespan must rehydrate it before the first connector poll can succeed.
     seeded = Orchestrator(store=RunStore(tmp_path))
+    seeded.store = open_run_store(tmp_path)  # same store the app opens (Supabase in Vercel mode)
     restored_job = _job(lease_ttl_seconds=60)
     restored_action = seeded.intake(restored_job, tenant_id="tenant-a")["messages"][0]
 
