@@ -417,3 +417,12 @@ class IdentityStore:
         finally:
             conn.close()
         return None if row is None else {"tenant_id": row["tenant_id"], "connector_id": row["connector_id"]}
+
+
+def open_identity_store() -> IdentityStore:
+    """Factory: SQLite (default) or Supabase when RAPHAEL_IDENTITY_STORE=supabase (Vercel mode)."""
+    if os.environ.get("RAPHAEL_IDENTITY_STORE", "sqlite").strip().lower() == "supabase":
+        from raphael_agent.store.supabase_identity import SupabaseIdentityStore
+
+        return SupabaseIdentityStore()
+    return IdentityStore()

@@ -8,7 +8,7 @@ import os
 from typing import Any
 
 from raphael_agent.access import InterfacePrincipal
-from raphael_agent.identity import SESSION_PREFIX, IdentityStore, db_only
+from raphael_agent.identity import SESSION_PREFIX, IdentityStore, open_identity_store, db_only
 
 from starlette.requests import Request
 from starlette.responses import JSONResponse
@@ -65,7 +65,7 @@ def check_interface_auth(
     bearer = bearer_from_request(request)
     identity = None
     if bearer.startswith(SESSION_PREFIX):
-        claims = IdentityStore().session_principal(
+        claims = open_identity_store().session_principal(
             bearer, request.headers.get("x-raphael-tenant", "").strip() or None
         )
         if claims is None:

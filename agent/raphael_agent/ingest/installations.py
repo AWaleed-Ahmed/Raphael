@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from raphael_agent.identity import IdentityStore
+from raphael_agent.identity import IdentityStore, open_identity_store
 
 INSTALLATION_EVENTS = frozenset({"installation", "installation_repositories"})
 _ACTIVATE = frozenset({"created", "unsuspend", "new_permissions_accepted"})
@@ -57,7 +57,7 @@ def handle_installation_event(
     event_name: str, payload: dict[str, Any], store: IdentityStore | None = None
 ) -> dict[str, Any]:
     """Apply one verified installation webhook; returns a decision summary."""
-    store = store or IdentityStore()
+    store = store or open_identity_store()
     action = payload.get("action")
     installation_id, account_id, login, account_type = _installation(payload)
     tenant_id = tenant_id_for_account(account_id)
