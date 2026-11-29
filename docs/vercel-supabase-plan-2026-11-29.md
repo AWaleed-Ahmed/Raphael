@@ -28,12 +28,12 @@ Vercel-incompatible state is confined to:
 | Feedback, idempotency, rate-limit, check-run, auto-comment, learning and local-catalog files | various | Generic `raphael_core_events` (append) and `raphael_core_kv` tables |
 | scikit-learn, numpy, scipy and joblib loaded at startup through one import | `incident_scope.py` → `local_inference.artifacts` | A dependency-free exception module; the ML packages move to the existing `local-inference` extra |
 
-**One security-posture change.** Patch bytes are memory-only today, so a restart
-fails closed. Vercel instances share nothing, so in Vercel mode the patch payloads
-for in-flight jobs live in `raphael_core_live_jobs`:
-- service-role access only;
-- purged at the terminal state;
-- never copied into durable run records.
+**Patch bytes (decided 2026-11-29): they never leave Ignis mid-flight.**
+- Fixes move to a connector-local loop (phase 3b).
+- Ignis runs propose → gate → deploy → validate → retry and returns only the final result and diff.
+- Core re-checks that diff before showing or publishing it.
+- Core stores only the final diff, **encrypted** with a key held only in Vercel env, in a service-role-only table.
+- Until phase 3b ships, today's memory-only patch store keeps failing closed across instances.
 
 ## Connections
 
@@ -92,21 +92,31 @@ jobs are green.
 
 ### Phase 3: shared orchestrator state
 
-- `SupabaseOrchestratorState`: an advisory transaction lock, then load the live
-  jobs and patch payloads, run the method and save back. It's selected by
-  `RAPHAEL_DISPATCH_STATE=supabase`.
-- Request-driven reaping when `RAPHAEL_RUNTIME=vercel`. The background reaper
-  stays for the default runtime.
+- `SupabaseOrchestratorState`, selected by `RAPHAEL_DISPATCH_STATE=supabase`:
+  - takes a Postgres transaction-scoped advisory lock (the same serialization as today's process lock);
+  - loads the live job states;
+  - runs the unchanged method;
+  - saves the states back.
+- **No patch bytes are stored.**
+- Request-driven reaping when `RAPHAEL_RUNTIME=vercel`. The background reaper stays for the default runtime.
 - **Tests:**
-  - the existing orchestrator, tenant-queue and connector-credential suites rerun
-    on the Supabase state;
-  - a **concurrency test**: two orchestrator instances on separate connections
-    race to claim one job, exactly one wins, and a late result from the loser is
-    rejected;
+  - the existing orchestrator, tenant-queue and connector-credential suites rerun on Supabase state;
+  - a **concurrency test**: two orchestrator instances on separate connections race to claim one job, exactly one wins, and a late result from the loser is rejected;
   - reaping on poll;
-  - patch payloads are purged at the terminal state;
   - job **`supabase-orchestrator`**.
-- **Done when:** existing dispatch behavior holds across two instances.
+
+### Phase 3b: connector-local fix loop (contracts-v1.6.0)
+
+- **New verb `propose_and_validate`:** core sends the context plus policy constraints. These are the writable paths and forbidden-change rules.
+- **Ignis runs the whole loop locally:** propose (model first, deterministic template fallback), gate, deploy, validate, retry (maximum 3).
+- **The loop has a time budget** of about **3 minutes**, replacing the 60 s per-call limit.
+- **It returns only the final outcome and diff.** Core re-applies its gates to that diff, then stores it encrypted for the dashboard.
+- **Tests:**
+  - contract tests;
+  - an Ignis loop against a mock model and the mock backend;
+  - core re-check rejection of a forbidden diff;
+  - the encrypted diff round trip;
+  - the cross-repo end-to-end test.
 
 ### Phase 4: remaining writers
 
