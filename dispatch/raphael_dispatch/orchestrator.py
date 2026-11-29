@@ -31,6 +31,7 @@ from raphael_agent.store.patch_content import without_patch_content
 from raphael_agent.escalation_validation import escalation_failure_updates
 
 from .patch_store import EphemeralPatchStore
+from .shared_state import SharedStateLock, shared_state_enabled
 from .protocol import ALLOWED_VERBS, PROTOCOL_VERSION, ProtocolValidationError, get_schemas
 
 
@@ -91,6 +92,9 @@ class Orchestrator:
         self.patch_store = self.patch_store or EphemeralPatchStore()
         self.jobs: dict[str, dict[str, Any]] = {}
         self._state_lock = threading.RLock()
+        if shared_state_enabled():
+            # Vercel mode: serialize across instances through Postgres instead.
+            self._state_lock = SharedStateLock(self)
         self._processing_actions: set[tuple[str, str]] = set()
 
     @staticmethod
