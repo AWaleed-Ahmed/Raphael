@@ -1,0 +1,54 @@
+name: Vercel mode
+
+# Additive Vercel + Supabase mode (docs/vercel-supabase-plan-2026-11-29.md).
+# Each phase adds a job here. Postgres runs as the same supabase/postgres build
+# as the linked cloud project, so no real Supabase credentials are used in CI.
+
+on:
+  pull_request:
+    paths:
+      - supabase/**
+      - agent/**
+      - dispatch/**
+      - run.py
+      - api/**
+      - .github/workflows/vercel-mode.yml
+  push:
+    branches: [main]
+    paths:
+      - supabase/**
+      - agent/**
+      - dispatch/**
+      - run.py
+      - api/**
+      - .github/workflows/vercel-mode.yml
+
+permissions:
+  contents: read
+
+jobs:
+  db-migrations:
+    name: Supabase migrations and SQL tests (PG17)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # Supabase CLI local database (supabase/config.toml, major_version 17),
+      # which includes Supabase's auth schema (auth.jwt(), roles) like the cloud.
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.121.0
+      - name: Start local Supabase Postgres
+        run: supabase db start
+      - name: Apply every migration in order
+        run: supabase db reset --local --no-seed
+      - name: Run self-checking SQL tests
+        run: |
+          set -euo pipefail
+          for file in $(ls supabase/tests/*.sql | sort); do
+            echo "::group::$file"
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$file"
+            echo "::endgroup::"
+          done
