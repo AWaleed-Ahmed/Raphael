@@ -9,7 +9,7 @@ import os
 from typing import Any
 
 from raphael_agent.access import InterfacePrincipal
-from raphael_agent.identity import IdentityStore, db_only
+from raphael_agent.identity import IdentityStore, open_identity_store, db_only
 
 from raphael_agent.timeutil import utc_now
 from raphael_agent.ingest.issue_config import (
@@ -68,7 +68,7 @@ def github_scope(payload: dict[str, Any]) -> InterfacePrincipal | None:
     repo = payload.get("repository") or {}
     full_name = f"{(repo.get('owner') or {}).get('login')}/{repo.get('name')}".lower()
     if isinstance(installation_id, int):
-        tenant = IdentityStore().tenant_for_repo(installation_id, full_name)
+        tenant = open_identity_store().tenant_for_repo(installation_id, full_name)
         if tenant is not None:
             return InterfacePrincipal(tenant, "producer", (full_name,))
     if db_only():

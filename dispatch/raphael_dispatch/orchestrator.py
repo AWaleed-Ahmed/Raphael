@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlparse
 
+from raphael_agent.store import open_run_store
 from raphael_agent.budgets import check_budgets, max_patch_attempts_budget, sandbox_http_timeout_seconds
 from raphael_agent.evidence.redaction import redact_evidence_item, redact_text
 from raphael_agent.evidence.boundary import bounded_evidence, redact_manifest, redact_value, MAX_ITEMS
@@ -84,7 +85,7 @@ class Orchestrator:
     patch_store: EphemeralPatchStore | None = None
 
     def __post_init__(self) -> None:
-        self.store = self.store or RunStore()
+        self.store = self.store or open_run_store()
         self.hooks = self.hooks or AgentHooks()
         self.clock = self.clock or (lambda: datetime.now(timezone.utc))
         self.patch_store = self.patch_store or EphemeralPatchStore()

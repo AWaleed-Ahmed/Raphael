@@ -11,6 +11,7 @@ import json
 import threading
 from typing import Any, Protocol
 
+from raphael_agent.store import open_run_store
 from raphael_agent.evidence.redaction import redact_text
 from raphael_agent.github_commands.config import (
     github_check_advisory_success,
@@ -256,7 +257,7 @@ def _start(
     if not run_id or target is None:
         return {"decision": "skipped", "reason": "missing_repo_or_sha"}
     owner, repo, sha = target
-    store = store or RunStore()
+    store = store or open_run_store()
     existing = _row(store, run_id)
     if existing and existing.get("check_run_id"):
         return {
@@ -316,7 +317,7 @@ def _complete(
     if not run_id or target is None:
         return {"decision": "skipped", "reason": "missing_repo_or_sha"}
     owner, repo, sha = target
-    store = store or RunStore()
+    store = store or open_run_store()
     conclusion = check_conclusion(status)
     if conclusion not in {"neutral", "success"}:
         conclusion = "neutral"

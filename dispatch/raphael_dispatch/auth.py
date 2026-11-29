@@ -32,11 +32,11 @@ class Principal:
 
 
 def principal_from_request(authorization: str | None, role: str) -> Principal:
-    from raphael_agent.identity import CONNECTOR_PREFIX, IdentityStore, db_only
+    from raphael_agent.identity import CONNECTOR_PREFIX, IdentityStore, open_identity_store, db_only
 
     bearer = authorization[7:] if authorization and authorization.startswith("Bearer ") else ""
     if bearer.startswith(CONNECTOR_PREFIX):
-        claims = IdentityStore().connector_principal(bearer)
+        claims = open_identity_store().connector_principal(bearer)
         if claims is None:
             raise AuthError("invalid token or role")
         if role != "connector":

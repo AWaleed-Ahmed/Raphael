@@ -19,3 +19,5 @@ PyYAML>=6.0
 pytest>=8.2
 starlette>=0.38
 uvicorn>=0.30
+# Vercel mode only: Postgres driver for the Supabase-backed stores.
+psycopg[binary]>=3.2

@@ -21,7 +21,7 @@ from raphael_agent.http_api.auth import (
     scope_key,
     bind_ingest_scope,
 )
-from raphael_agent.identity import IdentityStore
+from raphael_agent.identity import IdentityStore, open_identity_store
 from raphael_agent.timeutil import utc_now
 from raphael_agent.ingest import (
     WebhookAuthError,
@@ -276,7 +276,7 @@ async def github_login_start(request: Request) -> JSONResponse:
         return error_envelope("rate_limited", "too many login attempts", status=429, retryable=True)
     if not oauth_configured():
         return error_envelope("unavailable", "GitHub login is not configured", status=503)
-    state = IdentityStore().create_oauth_state()
+    state = open_identity_store().create_oauth_state()
     return JSONResponse(
         {"authorize_url": authorize_url(state), "state": state}, headers={"Cache-Control": "no-store"}
     )
@@ -297,7 +297,7 @@ async def github_login_callback(request: Request) -> JSONResponse:
         body = None
     code = body.get("code") if isinstance(body, dict) else None
     state = body.get("state") if isinstance(body, dict) else None
-    store = IdentityStore()
+    store = open_identity_store()
     if not isinstance(code, str) or not isinstance(state, str) or not store.consume_oauth_state(state):
         return error_envelope("invalid_request", "login failed", status=400)
     try:
@@ -316,13 +316,13 @@ async def logout_http(request: Request) -> JSONResponse:
     token = _session_bearer(request)
     if token is None:
         return error_envelope("unauthorized", "a session is required", status=401)
-    IdentityStore().revoke_session(token)
+    open_identity_store().revoke_session(token)
     return JSONResponse({"logged_out": True})
 
 
 async def me_http(request: Request) -> JSONResponse:
     token = _session_bearer(request)
-    info = IdentityStore().session_info(token) if token else None
+    info = open_identity_store().session_info(token) if token else None
     if info is None:
         return error_envelope("unauthorized", "invalid or expired session", status=401)
     return JSONResponse(info, headers={"Cache-Control": "no-store"})
@@ -345,7 +345,7 @@ async def list_connectors_http(request: Request) -> JSONResponse:
     tenant, denied = _connector_tenant(request, None)
     if denied is not None:
         return denied
-    return JSONResponse({"connectors": IdentityStore().list_connectors(tenant)})
+    return JSONResponse({"connectors": open_identity_store().list_connectors(tenant)})
 
 
 async def create_connector_http(request: Request) -> JSONResponse:
@@ -359,7 +359,7 @@ async def create_connector_http(request: Request) -> JSONResponse:
     label = body.get("label", "") if isinstance(body, dict) else None
     if not isinstance(label, str) or len(label.strip()) > 64:
         return error_envelope("invalid_request", "label must be a string of at most 64 characters", status=400)
-    store = IdentityStore()
+    store = open_identity_store()
     if store.tenant_status(tenant) != "active":
         return error_envelope("conflict", "tenant is not an active GitHub App installation", status=409)
     active = [row for row in store.list_connectors(tenant) if row["revoked_at"] is None]
@@ -379,7 +379,7 @@ async def revoke_connector_http(request: Request) -> JSONResponse:
     if denied is not None:
         return denied
     connector_id = request.path_params["connector_id"]
-    if not IdentityStore().revoke_connector(tenant, connector_id):
+    if not open_identity_store().revoke_connector(tenant, connector_id):
         return error_envelope("not_found", "connector not found", status=404)
     return JSONResponse({"connector_id": connector_id, "revoked": True})
 

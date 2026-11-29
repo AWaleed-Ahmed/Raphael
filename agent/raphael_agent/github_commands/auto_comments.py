@@ -7,6 +7,7 @@ import threading
 from collections.abc import Callable
 from typing import Any
 
+from raphael_agent.store import open_run_store
 from raphael_agent.evidence.redaction import redact_text
 from raphael_agent.github_commands.config import (
     command_prefix,
@@ -176,7 +177,7 @@ def maybe_emit_terminal_comment(
     if not run_id:
         return {"decision": "skipped", "reason": "missing_run_id"}
 
-    store = store or RunStore()
+    store = store or open_run_store()
     if _already_emitted(store, run_id, status):
         return {"decision": "idempotent", "run_id": run_id, "status": status}
 
