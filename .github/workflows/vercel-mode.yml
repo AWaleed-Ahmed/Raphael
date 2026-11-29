@@ -145,7 +145,7 @@ jobs:
       - name: Install Raphael with the Postgres driver
         run: |
           python -m pip install --require-hashes -r requirements-bootstrap.txt
-          python -m pip install -e 'agent[local-inference]' -e dispatch 'psycopg[binary]>=3.2'
+          python -m pip install -e 'agent[local-inference]' -e dispatch 'psycopg[binary]>=3.2' 'cryptography>=43.0'
       - name: Cross-instance dispatch tests
         working-directory: dispatch
         run: |
@@ -163,3 +163,34 @@ jobs:
         run: >-
           python -m pytest -q
           --deselect tests/test_orchestrator.py::test_http_endpoints_use_orchestrator
+
+  connector-fix-loop:
+    name: Connector-local fix loop (phase 3b)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      RAPHAEL_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.121.0
+      - name: Start local Supabase Postgres and apply migrations
+        run: |
+          supabase db start
+          supabase db reset --local --no-seed
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Raphael with the Postgres driver and AES-GCM
+        run: |
+          python -m pip install --require-hashes -r requirements-bootstrap.txt
+          python -m pip install -e 'agent[local-inference]' -e dispatch 'psycopg[binary]>=3.2' 'cryptography>=43.0'
+      - name: Contract, loop orchestration, re-check and encrypted store tests
+        working-directory: dispatch
+        run: |
+          set -o pipefail
+          python -m pytest -q -rs tests/test_fix_loop.py tests/test_final_patch_store.py 2>&1 | tee fix-loop.log
+          if grep -qiE '[0-9]+ skipped' fix-loop.log; then
+            echo "::error::fix-loop tests were skipped; the test database was not reachable"; exit 1
+          fi

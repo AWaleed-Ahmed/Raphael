@@ -341,6 +341,14 @@ jobs:
       - name: Prove renewal denial during real controller validation
         run: python -u e2e/run_lease_denial.py
 
+      # Phase 3b: one propose_and_validate action; the pinned connector runs the
+      # model → gate → deploy → validate loop locally against a mock model.
+      - name: Run connector-local fix loop (propose_and_validate)
+        shell: bash
+        run: |
+          set -o pipefail
+          python -u e2e/run_fix_loop_e2e.py 2>&1 | tee e2e/fix-loop.log
+
       # §17.3 extends this existing cross-repository gate. It reuses the
       # production-hooks runner above for immutable scenario fixtures and
       # emits machine-scored evidence; it is not a separate CI system.
