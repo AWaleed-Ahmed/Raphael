@@ -31,6 +31,7 @@ from raphael_agent.store.patch_content import without_patch_content
 from raphael_agent.escalation_validation import escalation_failure_updates
 
 from .patch_store import EphemeralPatchStore
+from . import fix_loop as fix_loop_mode
 from .shared_state import SharedStateLock, shared_state_enabled
 from .protocol import ALLOWED_VERBS, PROTOCOL_VERSION, ProtocolValidationError, get_schemas
 
@@ -84,12 +85,15 @@ class Orchestrator:
     hooks: AgentHooks | None = None
     clock: Callable[[], datetime] | None = None
     patch_store: EphemeralPatchStore | None = None
+    final_patch_store: fix_loop_mode.FinalPatchStore | None = None
 
     def __post_init__(self) -> None:
         self.store = self.store or open_run_store()
         self.hooks = self.hooks or AgentHooks()
         self.clock = self.clock or (lambda: datetime.now(timezone.utc))
         self.patch_store = self.patch_store or EphemeralPatchStore()
+        # Phase 3b: the connector loop's validated patch, kept out of run state.
+        self.final_patch_store = self.final_patch_store or fix_loop_mode.open_final_patch_store()
         self.jobs: dict[str, dict[str, Any]] = {}
         self._state_lock = threading.RLock()
         if shared_state_enabled():
@@ -525,7 +529,10 @@ class Orchestrator:
             original_budget = dict(state["budget_snapshot"])
             self._begin_publication(state, action_id)
             try:
-                self._run_node(self.hooks.publish, state)
+                if (state.get("fix_loop") or {}).get("final_patch_id"):
+                    self._publish_fix_loop_patch(state)
+                else:
+                    self._run_node(self.hooks.publish, state)
             finally:
                 state["budget_snapshot"] = original_budget
             state["dispatch"]["publication"]["status"] = "completed"
@@ -535,6 +542,8 @@ class Orchestrator:
             elif state.get("status") == "escalated":
                 final_status = "escalated"
             messages = [self._terminal(state, final_status)]
+        elif stage == fix_loop_mode.VERB:
+            messages = self._after_fix_loop(state, payload)
         else:
             raise OrchestrationError(f"unsupported pending stage: {stage}")
 
@@ -855,6 +864,10 @@ class Orchestrator:
             state["status"] = halt["terminal"]
             state["terminal_reason"] = halt["reason_code"]
             return [self._terminal(state, "escalated")]
+        if fix_loop_mode.fix_loop_enabled() and "fix_loop" not in state["dispatch"]:
+            loop = self._issue_fix_loop(state)
+            if loop is not None:
+                return [loop]
         patch_context = dict(state)
         assert self.patch_store is not None
         manifests = self.patch_store.get_manifests(state["run_id"])
@@ -888,6 +901,14 @@ class Orchestrator:
         *,
         reason: str | None = None,
     ) -> list[dict[str, Any]]:
+        if stage == fix_loop_mode.VERB:
+            # Connectors older than contracts-v1.6.0 reject the verb; any failed
+            # loop falls back to today's step-by-step flow, which has its own gates.
+            state["dispatch"]["fix_loop"] = {
+                "outcome": "connector_failed",
+                "error_code": str((payload.get("error") or {}).get("code") or payload.get("status")),
+            }
+            return self._prepare_patch(state)
         if stage == "observe_failure":
             attempts = dict(state.get("attempt_count") or {})
             attempts["diagnosis"] = int(attempts.get("diagnosis") or 0) + 1
@@ -921,6 +942,119 @@ class Orchestrator:
             }
         ]
         return [self._terminal(state, "failed")]
+
+    def _issue_fix_loop(self, state: dict[str, Any]) -> dict[str, Any] | None:
+        """One propose_and_validate action; None falls back to the step flow."""
+        used = int((state.get("attempt_count") or {}).get("patch") or 0)
+        remaining = max_patch_attempts_budget() - used
+        try:
+            validation_plan = self._validation_args(state)["plan"]
+        except ValueError:
+            remaining = 0
+        args = fix_loop_mode.build_args(
+            state,
+            manifests=self._deploy_args(state)["manifests"],
+            validation_plan=validation_plan if remaining > 0 else {},
+            wait_seconds=self._capped_timeout(60),
+            max_attempts=remaining,
+        )
+        if remaining <= 0 or not args["targets"]:
+            state["dispatch"]["fix_loop"] = {"outcome": "skipped"}
+            return None
+        state["dispatch"]["fix_loop"] = {"outcome": "pending", "issued_at": self._now()}
+        return self._issue_action(state, fix_loop_mode.VERB, args)
+
+    def _after_fix_loop(self, state: dict[str, Any], payload: dict[str, Any]) -> list[dict[str, Any]]:
+        result = payload.get("result") or {}
+        status = str(result.get("status") or "unavailable")
+        attempts = [dict(item) for item in result.get("attempts") or [] if isinstance(item, dict)]
+        deployed = sum(1 for item in attempts if item.get("outcome") in {"validated", "validation_failed", "deploy_failed"})
+        counts = dict(state.get("attempt_count") or {"diagnosis": 0, "patch": 0})
+        counts["patch"] = int(counts.get("patch") or 0) + deployed
+        state["attempt_count"] = counts
+        # Outcomes and usage only: the connector never sends rejected patch contents.
+        state["fix_loop"] = {
+            "status": status,
+            "summary": redact_text(str(result.get("summary") or ""))[0][:2000],
+            "attempts": attempts,
+            "usage": dict(result.get("usage") or {}),
+        }
+        state["dispatch"]["fix_loop"] = {"outcome": status}
+        if status == "unavailable":
+            # No model in this connector: today's deterministic template flow.
+            return self._prepare_patch(state)
+        if status != "validated":
+            state["status"] = "escalated"
+            state["terminal_reason"] = "fix_loop_declined" if status == "declined" else "fix_loop_not_validated"
+            return [self._terminal(state, "escalated")]
+
+        final = result["final"]
+        files = [{"path": item["path"], "content": item["content"]} for item in final["patch"]["files"]]
+        args = state["dispatch"]["pending_action"]["payload"]["args"]
+        violations = fix_loop_mode.recheck(files, args)
+        decision = {
+            "rule": "connector_fix_loop_recheck",
+            "decision": "deny" if violations else "allow",
+            "message": "; ".join(v["message"] for v in violations) or "core gates passed on the validated patch",
+            "at": self._now(),
+        }
+        state["policy_decisions"] = list(state.get("policy_decisions") or []) + [decision]
+        if violations:
+            state["status"] = "escalated"
+            state["terminal_reason"] = "fix_loop_recheck_rejected"
+            return [self._terminal(state, "escalated")]
+        digest = fix_loop_mode.patch_digest(files)
+        try:
+            assert self.final_patch_store is not None
+            self.final_patch_store.save(state["run_id"], files)
+        except Exception:  # Missing key or database failure: never continue without the bytes.
+            state["status"] = "failed_closed"
+            state["terminal_reason"] = "final_patch_unavailable"
+            return [self._terminal(state, "failed")]
+        patch_id = str(uuid.uuid4())
+        diagnosis = state.get("diagnosis") or {}
+        hypotheses = diagnosis.get("hypotheses") or []
+        state["candidate_patches"] = list(state.get("candidate_patches") or []) + [{
+            "patch_id": patch_id,
+            "attempt": max(1, counts["patch"]),
+            "hypothesis_id": str(diagnosis.get("selected_hypothesis_id")
+                                 or (hypotheses[0] if hypotheses else {}).get("hypothesis_id") or "connector-fix-loop"),
+            "files": [{"path": item["path"], "action": "modify"} for item in files],
+            "rationale": {"summary": state["fix_loop"]["summary"] or "Connector fix loop validated this patch", "evidence_ids": []},
+            "policy_status": "allowed",
+            "policy_violations": [],
+            "created_at": self._now(),
+        }]
+        state["active_patch_id"] = patch_id
+        state["fix_loop"].update({"final_patch_id": patch_id, "digest": digest, "source": final.get("source")})
+        state["validation_results"] = list(state.get("validation_results") or []) + [final["validation"]]
+        return [self._issue_action(
+            state, "finalize_result",
+            {"notes": "dispatch orchestrator finalized a connector fix-loop result", "require_patch": True},
+        )]
+
+    def _publish_fix_loop_patch(self, state: dict[str, Any]) -> None:
+        """Publish with the stored patch bytes; they are never written back into run state."""
+        loop = state["fix_loop"]
+        try:
+            assert self.final_patch_store is not None
+            files = self.final_patch_store.load(state["run_id"])
+        except Exception:
+            files = None
+        if not files or fix_loop_mode.patch_digest(files) != loop.get("digest"):
+            state["status"] = "failed_closed"
+            state["terminal_reason"] = "final_patch_unavailable"
+            return
+        context = dict(state)
+        context["candidate_patches"] = [
+            {**patch, "files": [{"path": f["path"], "action": "modify", "content": f["content"]} for f in files]}
+            if patch.get("patch_id") == loop["final_patch_id"] else patch
+            for patch in state.get("candidate_patches") or []
+        ]
+        self._run_node(self.hooks.publish, context)
+        for key, value in context.items():
+            if key != "candidate_patches":
+                state[key] = value
 
     @staticmethod
     def _run_node(node: Node, state: dict[str, Any]) -> None:

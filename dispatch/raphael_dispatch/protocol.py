@@ -21,6 +21,8 @@ ALLOWED_VERBS = (
     "destroy_sandbox",
     # contracts-v1.5.0: connector-local, customer-key LLM patch proposal.
     "propose_patch",
+    # contracts-v1.6.0: connector-local fix loop (propose, gate, deploy, validate, retry).
+    "propose_and_validate",
 )
 KIND_TO_SCHEMA = {
     "job": "job.schema.json",

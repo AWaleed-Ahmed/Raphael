@@ -10,7 +10,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 ML_PACKAGES = {"numpy", "scipy", "scikit-learn", "joblib"}
 # Vercel-mode-only runtime additions.
-VERCEL_ONLY: set[str] = {"psycopg"}
+VERCEL_ONLY: set[str] = {"psycopg", "cryptography"}
 
 BLOCKER = """
 import sys

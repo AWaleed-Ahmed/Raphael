@@ -107,16 +107,21 @@ jobs are green.
 
 ### Phase 3b: connector-local fix loop (contracts-v1.6.0)
 
-- **New verb `propose_and_validate`:** core sends the context plus policy constraints. These are the writable paths and forbidden-change rules.
-- **Ignis runs the whole loop locally:** propose (model first, deterministic template fallback), gate, deploy, validate, retry (maximum 3).
-- **The loop has a time budget** of about **3 minutes**, replacing the 60 s per-call limit.
-- **It returns only the final outcome and diff.** Core re-applies its gates to that diff, then stores it encrypted for the dashboard.
+- **New verb `propose_and_validate`** (Ignis #32, tagged `contracts-v1.6.0`; the loop runtime is in Ignis #33, `contracts-v1.6.1`). Core sends typed context and policy constraints: core's allowlist as the writable paths, `must_not` rules and `max_changed_files`. It also sends the deploy manifests and the validation plan.
+- **Ignis runs the whole loop locally:** propose with the customer's model, gate, deploy over the pristine clone, validate, and retry with the rejection reason. At most 3 deployed attempts.
+- **Budget (option A, decided 2026-11-29):** 120 s per model call for hosted reasoning models, 360 s of model time, and a 900 s loop deadline, all still bounded by the action lease. `RAPHAEL_CONNECTOR_FIX_LOOP_*` in the connector can only lower these.
+- **It returns only the validated patch,** with its deploy and validation results. There are no rendered manifests, and rejected attempts carry outcomes, not contents.
+- **Core re-checks the final patch** with `check_patch_policy` plus the writable paths and file limit it asked for. A rejection escalates with `fix_loop_recheck_rejected`.
+- **Core stores the patch outside run state,** in `FinalPatchStore`. In Vercel mode that's `raphael_core.final_patches`, AES-256-GCM with the run id as associated data and the key only in `RAPHAEL_PATCH_ENCRYPTION_KEY`. Publishing loads it again. A missing or tampered row fails closed with `final_patch_unavailable`.
+- **No template fallback from core:** core never sends patch bytes in an action. Persistence strips them, so they would recreate the cross-instance fail-closed problem. If the connector has no model (`unavailable`) or predates the verb, core falls back to today's step-by-step template flow.
+- **Switch:** `RAPHAEL_FIX_LOOP=connector`. The default keeps the step-by-step flow.
 - **Tests:**
-  - contract tests;
-  - an Ignis loop against a mock model and the mock backend;
-  - core re-check rejection of a forbidden diff;
-  - the encrypted diff round trip;
-  - the cross-repo end-to-end test.
+  - contract tests (Ignis `contracts` job);
+  - 9 Ignis loop tests against a mock model and a scripted controller;
+  - core re-check rejections;
+  - the encrypted round trip, tamper and wrong-key tests, and a three-instance Supabase flow (job **`connector-fix-loop`**);
+  - the SQL privilege test;
+  - the cross-repo end-to-end test `e2e/run_fix_loop_e2e.py` (real dispatch, real Ignis, mock model).
 
 ### Phase 4: remaining writers
 
