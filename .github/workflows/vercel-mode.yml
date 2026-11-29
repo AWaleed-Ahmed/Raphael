@@ -30,31 +30,20 @@ jobs:
   db-migrations:
     name: Supabase migrations and SQL tests (PG17)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    services:
-      postgres:
-        image: supabase/postgres:17.6.1.155
-        env:
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -h localhost"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 30
+    timeout-minutes: 20
     env:
-      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+      # Supabase CLI local database (supabase/config.toml, major_version 17),
+      # which includes Supabase's auth schema (auth.jwt(), roles) like the cloud.
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
     steps:
       - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.121.0
+      - name: Start local Supabase Postgres
+        run: supabase db start
       - name: Apply every migration in order
-        run: |
-          set -euo pipefail
-          for file in $(ls supabase/migrations/*.sql | sort); do
-            echo "::group::$file"
-            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 --quiet -f "$file"
-            echo "::endgroup::"
-          done
+        run: supabase db reset --local --no-seed
       - name: Run self-checking SQL tests
         run: |
           set -euo pipefail
