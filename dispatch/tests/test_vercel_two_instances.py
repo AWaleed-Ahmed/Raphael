@@ -7,6 +7,8 @@ Skipped unless RAPHAEL_TEST_DATABASE_URL is set.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import importlib.util
 import json
 import os
@@ -24,6 +26,7 @@ ROOT = Path(__file__).resolve().parents[2]
 WEBHOOK = ROOT / "agent" / "fixtures" / "github_workflow_run_failure.json"
 TABLES = ("runs", "decisions", "raw_events", "events", "kv", "final_patches")
 CONNECTOR = {"Authorization": "Bearer connector-1"}
+WEBHOOK_SECRET = "phase5-webhook-secret-value"
 
 
 @pytest.fixture
@@ -39,10 +42,11 @@ def instances(monkeypatch, tmp_path):
         "RAPHAEL_DISPATCH_BRIDGE_ENABLED": "1", "RAPHAEL_INGEST_COOLDOWN_SECONDS": "0",
         "RAPHAEL_INGEST_MAX_CONCURRENT_RUNS": "10", "RAPHAEL_AGENT_DATA_DIR": str(locked / "data"),
         "RAPHAEL_DISPATCH_TOKENS": json.dumps({"connector-1": {"tenant_id": "local-dev", "role": "connector"}}),
-        "CRON_SECRET": "phase5-cron-secret-value", "RAPHAEL_PARTNER_MODE": "dry_run", "RAPHAEL_PUBLISH_MODE": "dry_run",
+        "CRON_SECRET": "phase5-cron-secret-value", "RAPHAEL_GITHUB_WEBHOOK_SECRET": WEBHOOK_SECRET, "RAPHAEL_PARTNER_MODE": "dry_run", "RAPHAEL_PUBLISH_MODE": "dry_run",
     }.items():
         monkeypatch.setenv(key, value)
-    monkeypatch.delenv("RAPHAEL_GITHUB_WEBHOOK_SECRET", raising=False)
+    # Signed webhooks, as in production; never the insecure-local shortcut.
+    monkeypatch.delenv("RAPHAEL_ALLOW_INSECURE_LOCAL", raising=False)
     monkeypatch.delenv("RAPHAEL_INGEST_RUN_GRAPH", raising=False)
     monkeypatch.chdir(locked)
     with psycopg.connect(DB_URL, autocommit=True) as conn:
@@ -62,8 +66,11 @@ def test_webhook_claim_result_and_next_action_across_two_instances(instances):
     a, b = instances
     assert a.app.state.orchestrator is not b.app.state.orchestrator
 
-    webhook = a.post("/v1/webhooks/github", content=WEBHOOK.read_bytes(), headers={
-        "Content-Type": "application/json", "X-GitHub-Event": "workflow_run", "X-GitHub-Delivery": "phase5-delivery-1"})
+    body = WEBHOOK.read_bytes()
+    signature = "sha256=" + hmac.new(WEBHOOK_SECRET.encode(), body, hashlib.sha256).hexdigest()
+    webhook = a.post("/v1/webhooks/github", content=body, headers={
+        "Content-Type": "application/json", "X-GitHub-Event": "workflow_run", "X-GitHub-Delivery": "phase5-delivery-1",
+        "X-Hub-Signature-256": signature})
     assert webhook.status_code == 202, webhook.text
     job_id = webhook.json()["dispatch_job_id"]
     assert job_id
