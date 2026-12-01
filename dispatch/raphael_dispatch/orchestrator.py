@@ -498,7 +498,9 @@ class Orchestrator:
         elif stage == "observe_failure":
             messages = self._after_observe(state, payload)
         elif stage == "deploy_patch":
-            self._record_rendered_files(state, payload)
+            # Every patched deploy is the original commit plus patch files, so a
+            # retry must start from the original render, not this patched one.
+            self._record_rendered_files(state, payload, patch_input=False)
             try:
                 validation_args = self._validation_args(state)
             except ValueError:
@@ -728,14 +730,16 @@ class Orchestrator:
             plan["compare_to_signature_key"] = signature["key"]
         return {"plan": plan}
 
-    def _record_rendered_files(self, state: dict[str, Any], payload: dict[str, Any]) -> None:
+    def _record_rendered_files(
+        self, state: dict[str, Any], payload: dict[str, Any], *, patch_input: bool = True
+    ) -> None:
         result = payload.get("result") or {}
         fidelity = result.get("fidelity") or {}
         report = fidelity.get("secret_coverage") if isinstance(fidelity, dict) else None
         if isinstance(report, dict) and state.get("dispatch", {}).get("stage") == "deploy_initial":
             state["secret_coverage"] = report
         rendered = result.get("rendered_files")
-        if isinstance(rendered, list):
+        if isinstance(rendered, list) and patch_input:
             assert self.patch_store is not None
             self.patch_store.save_manifests(state["run_id"], rendered)
             state["dispatch"]["requires_patch_input"] = True
