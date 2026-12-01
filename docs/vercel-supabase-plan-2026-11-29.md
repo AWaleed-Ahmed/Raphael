@@ -138,18 +138,18 @@ jobs are green.
 
 ### Phase 5: Vercel entry point
 
-- `api/index.py` exports the combined ASGI app. The core project gets a
-  `vercel.json` with routes and a **daily keep-alive cron** that calls an
-  authenticated `/v1/internal/keepalive` endpoint, which runs one query so the
-  free project doesn't pause. Vercel requirements exclude the ML extra.
+- **`api/index.py`** exports `app`: the combined `run.py` application plus `GET /v1/internal/keepalive`.
+- **Keep-alive auth:** the endpoint needs `Authorization: Bearer $CRON_SECRET` (constant-time compare) and runs `SELECT 1`. It is closed (503) when `CRON_SECRET` is unset, and database errors are never echoed.
+- **`vercel.json`:**
+  - rewrites everything to `/api/index`;
+  - excludes tests, docs, the frontend, e2e and the ML models from the function;
+  - schedules the daily cron (`17 9 * * *`; Hobby allows at most daily) on the keep-alive.
+- **`requirements.txt`** (the file Vercel installs) must stay identical to `requirements-vercel.txt`. A phase 1 test checks this.
+- **`RAPHAEL_RUNTIME=vercel`:** the lifespan runs no background reaper and no startup `rehydrate()`. The shared-state refresh loads jobs per transaction, and a cold start must not fail jobs another instance holds. Poll, result and renew requests call `reap_expired()` after authentication; Ignis polls about once a second.
 - **Tests:**
-  - an end-to-end test across **two independent app instances**, simulating two
-    serverless instances on one database: webhook → job submit → connector claim
-    on instance B → result on instance A → next action;
-  - keep-alive authentication;
-  - job **`vercel-bundle`**: installs the Vercel requirements and asserts the
-    unpacked size is under the function limit.
-- **Done when:** the multi-instance end-to-end test passes and the bundle fits.
+  - unit tests for keep-alive auth, the lifespan and request-driven reaping;
+  - the end-to-end flow across **two independent app instances**: webhook on A → bridge submit → claim on B → result on A → next action from B, with a read-only data directory and a real-database keep-alive. Job **`vercel-entry`** installs only `requirements.txt`, as Vercel does.
+  - job **`vercel-bundle`**: `tools/vercel_bundle.py` assembles the bundle from tracked files minus `excludeFiles` plus the dependencies. It checks the bundle is under Vercel's 500 MB Python limit (about 119 MB today), that no ML packages are bundled, and that `api/index.py` imports and serves `/health` from the bundle alone.
 
 ### Phase 6: deploy
 
