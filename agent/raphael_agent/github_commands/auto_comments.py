@@ -43,6 +43,11 @@ def _sidecar_path(store: RunStore):
 
 
 def _already_emitted(store: RunStore, run_id: str, status: str) -> bool:
+    from raphael_agent.store.supabase_kv import kv_get, store_is_supabase
+
+    if store_is_supabase(store):
+        row = kv_get("terminal_comments", run_id)
+        return isinstance(row, dict) and row.get("status") == status
     path = _sidecar_path(store)
     if not path.is_file():
         return False
@@ -55,6 +60,11 @@ def _already_emitted(store: RunStore, run_id: str, status: str) -> bool:
 
 
 def _mark_emitted(store: RunStore, run_id: str, status: str, *, posted: bool) -> None:
+    from raphael_agent.store.supabase_kv import kv_put, store_is_supabase
+
+    if store_is_supabase(store):
+        kv_put("terminal_comments", run_id, {"status": status, "at": utc_now(), "posted": posted})
+        return
     path = _sidecar_path(store)
     path.parent.mkdir(parents=True, exist_ok=True)
     with _LOCK:

@@ -85,3 +85,43 @@ class CommandRateLimiter:
             data[bucket] = stamps
             self._save(data)
             return True, self.limit - len(stamps)
+
+
+class SupabaseCommandRateLimiter(CommandRateLimiter):
+    """Vercel mode: the same sliding window in a row-locked ``kv`` row per bucket."""
+
+    NAMESPACE = "github_command_rate"
+
+    def __init__(self, *, limit: int = 10, window: timedelta | None = None,
+                 now_fn: Callable[[], str] | None = None) -> None:  # no data directory
+        self.path = None  # type: ignore[assignment]
+        self.limit = max(1, int(limit))
+        self.window = window or timedelta(hours=1)
+        self.now_fn = now_fn or utc_now
+        self._lock = threading.Lock()
+
+    def allow(self, owner: str, repo: str, actor: str) -> tuple[bool, int]:
+        from raphael_agent.store.supabase_kv import kv_update
+
+        now = self.now_fn()
+        now_dt = _parse_ts(now) or datetime.now(timezone.utc)
+        cutoff = now_dt - self.window
+
+        def step(current):
+            stamps = [s for s in (current if isinstance(current, list) else [])
+                      if (parsed := _parse_ts(str(s))) is not None and parsed >= cutoff]
+            if len(stamps) >= self.limit:
+                return stamps, (False, 0)
+            stamps.append(now)
+            return stamps, (True, self.limit - len(stamps))
+
+        return kv_update(self.NAMESPACE, self.key(owner, repo, actor), step)
+
+
+def open_command_rate_limiter(store, *, limit: int) -> CommandRateLimiter:
+    from raphael_agent.store.supabase_kv import store_is_supabase
+
+    if store_is_supabase(store):
+        return SupabaseCommandRateLimiter(limit=limit)
+    return CommandRateLimiter(store.root / "github_command_rate.json", limit=limit)
+
