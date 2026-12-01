@@ -23,11 +23,17 @@ class AnalyzerHit:
     analyzer_name: str = "deterministic"
 
 
-def _evidence_blob(run: dict[str, Any]) -> tuple[str, list[str]]:
+# Evidence ids dispatch gives the controller's own runtime observation.
+_RUNTIME_OBSERVATION_PREFIX = "connector-result:"
+
+
+def _evidence_blob(run: dict[str, Any], *, skip_runtime: bool = False) -> tuple[str, list[str]]:
     ids: list[str] = []
     parts: list[str] = []
     for item in run.get("evidence") or []:
         eid = item.get("evidence_id")
+        if skip_runtime and str(eid or "").startswith(_RUNTIME_OBSERVATION_PREFIX):
+            continue
         if eid:
             ids.append(str(eid))
         for key in ("summary", "content_excerpt"):
@@ -107,6 +113,12 @@ def _observed_signature_key(run: dict[str, Any], failure_class: str) -> str | No
     return key if signature.get("class") == failure_class and isinstance(key, str) and key else None
 
 
+def _observed_healthy(run: dict[str, Any]) -> bool:
+    """True when the controller's own observation found the workload Ready."""
+    signature = run.get("failure_signature") or {}
+    return isinstance(signature, dict) and signature.get("class") == "healthy"
+
+
 def _probe_hit(cport: int | str, pport: int | str, expected_key: str | None) -> AnalyzerHit:
     return AnalyzerHit(
         failure_class="probe_misconfiguration",
@@ -182,6 +194,11 @@ def analyze_run(run: dict[str, Any]) -> list[AnalyzerHit]:
     if probe_hit:
         probe_hit.supporting_evidence_ids = evidence_ids
         hits.append(probe_hit)
+    elif _observed_healthy(run) and not _PROBE_RE.search(_evidence_blob(run, skip_runtime=True)[0]):
+        # The controller saw every container Ready, and the only probe failure
+        # text is a startup event from that same observation. Probe claims from
+        # incident or source evidence still diagnose (unreproducible_failure).
+        pass
     elif _PROBE_RE.search(blob) or "probe_port_mismatch" in combined:
         port_match = _PROBE_PORT_MISMATCH_RE.search(blob) if not run.get("failure_signature") else None
         stmt = "Readiness/liveness probe misconfiguration indicated by evidence"
