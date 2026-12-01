@@ -458,3 +458,76 @@ def test_real_node_patch_consumes_ephemeral_store_and_keeps_state_clean(tmp_path
     assert orchestrator.jobs[job_id]["attempt_count"]["patch"] == 1
     assert not orchestrator.patch_store.has_manifests(job_id)
     assert_no_secret_in_persisted_run(run_store, job_id)
+
+
+@pytest.mark.parametrize("store_type", [RunStore, SqliteRunStore])
+def test_patch_retry_after_failed_validation_uses_original_render(tmp_path: Path, monkeypatch, store_type) -> None:
+    """kind run 46432950716: the patched deploy's render overwrote the patch
+    input, so the retry saw the fix already applied and refused with
+    patch_target_unavailable. Each redeploy is the original commit plus patch
+    files, so every retry must be derived from the original render."""
+    from raphael_agent.graph.nodes import node_patch
+
+    monkeypatch.setenv("RAPHAEL_MODEL_ENABLED", "0")
+    run_store = store_type(tmp_path / "runs")
+    hooks = AgentHooks(
+        diagnose=lambda state: {
+            "status": "running",
+            "diagnosis": {
+                "classification": {"category": "supported", "failure_class": "probe_misconfiguration", "blocked_reason": None},
+                "selected_hypothesis_id": "hyp-probe-port",
+                "confidence": 0.95,
+            },
+        },
+        localize=lambda state: {"localization_result": {"status": "localized", "candidates": []}},
+        patch=node_patch,
+        publish=fake_publish,
+    )
+    orchestrator = Orchestrator(store=run_store, hooks=hooks, patch_store=EphemeralPatchStore())
+    job = job_envelope()
+    job["payload"]["narrowed_location"]["file_path"] = "deploy/manifests/app.yaml"
+    job_id = job["payload"]["job_id"]
+    action = orchestrator.intake(job)["messages"][0]
+    action = orchestrator.receive_result(result_for(action, result=create_result(job_id)))["messages"][0]
+
+    original = (
+        "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: service\nspec:\n  template:\n    spec:\n"
+        "      containers:\n        - name: app\n          ports:\n            - containerPort: 8080\n"
+        "          readinessProbe:\n            httpGet:\n              port: 9090\n"
+    )
+    initial = deploy_result()
+    initial["rendered_files"] = [{"path": "deploy/manifests/app.yaml", "content": original}]
+    action = orchestrator.receive_result(result_for(action, result=initial))["messages"][0]
+
+    observe_res = observe_result()
+    observe_res["signature"]["class"] = "probe_misconfiguration"
+    observe_res["signature"]["normalized"].update({
+        "reason": "ReadinessProbePortMismatch", "resource_kind": "Deployment",
+        "resource_name": "service", "container": "app",
+        "attributes": {"container_port": 8080, "probe_port": 9090},
+    })
+    action = orchestrator.receive_result(result_for(action, result=observe_res))["messages"][0]
+    assert action["payload"]["verb"] == "deploy_revision"
+    first_patch = action["payload"]["args"]["patch"]["files"][0]["content"]
+    assert "port: 8080" in first_patch.split("readinessProbe:")[1]
+
+    # The connector renders the original commit plus the patch: already fixed.
+    patched = deploy_result()
+    patched["rendered_files"] = [{"path": "deploy/manifests/app.yaml", "content": first_patch}]
+    action = orchestrator.receive_result(result_for(action, result=patched))["messages"][0]
+    assert action["payload"]["verb"] == "run_validation"
+
+    failed = validation_result()
+    failed.update(passed=False, full_validation=False,
+                  checks=[{"name": "signature_compare", "kind": "signature_compare", "status": "failed", "duration_ms": 0}])
+    action = orchestrator.receive_result(result_for(action, result=failed))["messages"][0]
+    assert action["kind"] == "action", orchestrator.jobs[job_id].get("terminal_reason")
+    assert action["payload"]["verb"] == "deploy_revision"
+    assert action["payload"]["args"]["patch"]["files"][0]["content"] == first_patch
+    assert orchestrator.jobs[job_id]["attempt_count"]["patch"] == 2
+
+    action = orchestrator.receive_result(result_for(action, result=patched))["messages"][0]
+    action = orchestrator.receive_result(result_for(action, result=validation_result()))["messages"][0]
+    assert action["payload"]["verb"] == "finalize_result"
+    terminal = orchestrator.receive_result(result_for(action))["messages"][0]
+    assert terminal["payload"]["final_status"] == "fix_finalized"
