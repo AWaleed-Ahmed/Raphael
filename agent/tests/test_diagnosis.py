@@ -181,8 +181,10 @@ def test_startup_probe_event_on_ready_workload_is_not_probe_misconfiguration(mon
     "Readiness probe failed" event remained after the Pod became Ready."""
     monkeypatch.setenv("RAPHAEL_LLM_DIAGNOSIS", "0")
     healthy = REPO / "e2e" / "fixtures" / "kind-remediation" / "healthy-sentinel"
-    run = _run(healthy, 'Unhealthy: Readiness probe failed: Get "http://10.244.0.11:8080/": '
-                        "dial tcp 10.244.0.11:8080: connect: connection refused")
+    run = _run(healthy, "narrowed_location=deploy/manifests/app.yaml")
+    run["evidence"].append({"evidence_id": "connector-result:action-1", "kind": "artifact", "redacted": True,
+                            "summary": 'Unhealthy: Readiness probe failed: Get "http://10.244.0.11:8080/": '
+                                       "dial tcp 10.244.0.11:8080: connect: connection refused"})
     run["failure_signature"] = {"class": "healthy", "key": "healthy", "reproduced": False,
                                 "normalized": {"reason": "Healthy", "resource_kind": "Pod",
                                                "resource_name": "payments-api-54689d9c5d-855sm"}}
@@ -196,4 +198,14 @@ def test_probe_event_without_healthy_observation_still_diagnoses_probe(monkeypat
     monkeypatch.setenv("RAPHAEL_LLM_DIAGNOSIS", "0")
     healthy = REPO / "e2e" / "fixtures" / "kind-remediation" / "healthy-sentinel"
     run = _run(healthy, "Readiness probe failed: connection refused")
+    assert analyze_run(run)[0].failure_class == "probe_misconfiguration"
+
+
+def test_incident_probe_claim_survives_healthy_observation(monkeypatch):
+    """evals unreproducible_failure: the incident claims a probe failure, the
+    sandbox is healthy, so diagnosis stays probe and reproduction fails."""
+    monkeypatch.setenv("RAPHAEL_LLM_DIAGNOSIS", "0")
+    healthy = REPO / "e2e" / "fixtures" / "kind-remediation" / "healthy-sentinel"
+    run = _run(healthy, "# Incident evidence claimed a readiness probe failed.")
+    run["failure_signature"] = {"class": "healthy", "key": "healthy", "reproduced": False}
     assert analyze_run(run)[0].failure_class == "probe_misconfiguration"

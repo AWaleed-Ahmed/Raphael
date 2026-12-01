@@ -23,11 +23,17 @@ class AnalyzerHit:
     analyzer_name: str = "deterministic"
 
 
-def _evidence_blob(run: dict[str, Any]) -> tuple[str, list[str]]:
+# Evidence ids dispatch gives the controller's own runtime observation.
+_RUNTIME_OBSERVATION_PREFIX = "connector-result:"
+
+
+def _evidence_blob(run: dict[str, Any], *, skip_runtime: bool = False) -> tuple[str, list[str]]:
     ids: list[str] = []
     parts: list[str] = []
     for item in run.get("evidence") or []:
         eid = item.get("evidence_id")
+        if skip_runtime and str(eid or "").startswith(_RUNTIME_OBSERVATION_PREFIX):
+            continue
         if eid:
             ids.append(str(eid))
         for key in ("summary", "content_excerpt"):
@@ -188,9 +194,10 @@ def analyze_run(run: dict[str, Any]) -> list[AnalyzerHit]:
     if probe_hit:
         probe_hit.supporting_evidence_ids = evidence_ids
         hits.append(probe_hit)
-    elif _observed_healthy(run):
-        # The controller saw every container Ready. A "Readiness probe failed"
-        # event left over from container startup is not a current failure.
+    elif _observed_healthy(run) and not _PROBE_RE.search(_evidence_blob(run, skip_runtime=True)[0]):
+        # The controller saw every container Ready, and the only probe failure
+        # text is a startup event from that same observation. Probe claims from
+        # incident or source evidence still diagnose (unreproducible_failure).
         pass
     elif _PROBE_RE.search(blob) or "probe_port_mismatch" in combined:
         port_match = _PROBE_PORT_MISMATCH_RE.search(blob) if not run.get("failure_signature") else None
