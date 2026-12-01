@@ -107,6 +107,12 @@ def _observed_signature_key(run: dict[str, Any], failure_class: str) -> str | No
     return key if signature.get("class") == failure_class and isinstance(key, str) and key else None
 
 
+def _observed_healthy(run: dict[str, Any]) -> bool:
+    """True when the controller's own observation found the workload Ready."""
+    signature = run.get("failure_signature") or {}
+    return isinstance(signature, dict) and signature.get("class") == "healthy"
+
+
 def _probe_hit(cport: int | str, pport: int | str, expected_key: str | None) -> AnalyzerHit:
     return AnalyzerHit(
         failure_class="probe_misconfiguration",
@@ -182,6 +188,10 @@ def analyze_run(run: dict[str, Any]) -> list[AnalyzerHit]:
     if probe_hit:
         probe_hit.supporting_evidence_ids = evidence_ids
         hits.append(probe_hit)
+    elif _observed_healthy(run):
+        # The controller saw every container Ready. A "Readiness probe failed"
+        # event left over from container startup is not a current failure.
+        pass
     elif _PROBE_RE.search(blob) or "probe_port_mismatch" in combined:
         port_match = _PROBE_PORT_MISMATCH_RE.search(blob) if not run.get("failure_signature") else None
         stmt = "Readiness/liveness probe misconfiguration indicated by evidence"

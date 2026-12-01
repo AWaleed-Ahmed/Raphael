@@ -174,3 +174,26 @@ def test_image_and_config_analyzers_preserve_observed_key():
                 attributes={"image": "acme/app:missing", "image_pull_cause": "not_found", "evidence_source": "runtime", "owner_verified": True, "container_type": "regular"})
         hit = next(hit for hit in analyze_run(run) if hit.failure_class == failure_class)
         assert hit.expected_signature_key == key
+
+
+def test_startup_probe_event_on_ready_workload_is_not_probe_misconfiguration(monkeypatch):
+    """kind run 46596390996: http-echo was probed before it listened, so one
+    "Readiness probe failed" event remained after the Pod became Ready."""
+    monkeypatch.setenv("RAPHAEL_LLM_DIAGNOSIS", "0")
+    healthy = REPO / "e2e" / "fixtures" / "kind-remediation" / "healthy-sentinel"
+    run = _run(healthy, 'Unhealthy: Readiness probe failed: Get "http://10.244.0.11:8080/": '
+                        "dial tcp 10.244.0.11:8080: connect: connection refused")
+    run["failure_signature"] = {"class": "healthy", "key": "healthy", "reproduced": False,
+                                "normalized": {"reason": "Healthy", "resource_kind": "Pod",
+                                               "resource_name": "payments-api-54689d9c5d-855sm"}}
+    assert not [h for h in analyze_run(run) if h.failure_class == "probe_misconfiguration"]
+    result = diagnose(run)
+    assert result["selected_hypothesis_id"] is None
+    assert result["classification"]["failure_class"] == "unknown"
+
+
+def test_probe_event_without_healthy_observation_still_diagnoses_probe(monkeypatch):
+    monkeypatch.setenv("RAPHAEL_LLM_DIAGNOSIS", "0")
+    healthy = REPO / "e2e" / "fixtures" / "kind-remediation" / "healthy-sentinel"
+    run = _run(healthy, "Readiness probe failed: connection refused")
+    assert analyze_run(run)[0].failure_class == "probe_misconfiguration"
