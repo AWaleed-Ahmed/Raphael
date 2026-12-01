@@ -64,7 +64,17 @@ class CatalogEntry:
 class HealthyCatalogStore:
     """Multi-tenant catalog manager for healthy baseline traces, route maps, and release identities."""
 
+    # Vercel mode (phase 4): entries live in raphael_core.kv, namespace healthy_catalog.
+    _kv = False
+
     def __init__(self, storage_dir: Path | str | None = None) -> None:
+        from raphael_agent.store.supabase_kv import writers_enabled
+
+        if storage_dir is None and writers_enabled():
+            self._kv = True
+            self.root = None  # type: ignore[assignment]
+            self._memory: dict[str, CatalogEntry] = {}
+            return
         if storage_dir is None:
             base = os.environ.get("RAPHAEL_AGENT_DATA_DIR", "/tmp/raphael_agent_dev")
             self.root = Path(base) / "catalogs"
@@ -125,6 +135,11 @@ class HealthyCatalogStore:
             updated_at=utc_now(),
         )
         self._memory[key] = entry
+        if self._kv:
+            from raphael_agent.store.supabase_kv import kv_put
+
+            kv_put("healthy_catalog", key, entry.to_dict())
+            return entry
         file_path = self._file_path(company_id, client_id, tenant_id, service_name, environment)
         file_path.write_text(json.dumps(entry.to_dict(), indent=2), encoding="utf-8")
         return entry
@@ -143,6 +158,15 @@ class HealthyCatalogStore:
         if key in self._memory:
             return self._memory[key]
 
+        if self._kv:
+            from raphael_agent.store.supabase_kv import kv_get
+
+            data = kv_get("healthy_catalog", key)
+            if not isinstance(data, dict):
+                return None
+            entry = CatalogEntry.from_dict(data)
+            self._memory[key] = entry
+            return entry
         file_path = self._file_path(company_id, client_id, tenant_id, service_name, environment)
         if file_path.is_file():
             try:
