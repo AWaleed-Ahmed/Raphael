@@ -82,3 +82,12 @@ def test_vercel_requirements_match_pyproject_minus_ml():
     vercel = _names(lines)
     assert not (vercel & ML_PACKAGES), "Vercel requirements must not install local-ML packages"
     assert vercel - VERCEL_ONLY == declared - ML_PACKAGES
+
+
+def test_root_requirements_is_what_vercel_installs():
+    """Phase 5: Vercel installs the root requirements.txt; it must equal requirements-vercel.txt."""
+    def specs(name: str) -> list[str]:
+        return [line.strip() for line in (REPO / name).read_text().splitlines()
+                if line.strip() and not line.lstrip().startswith("#")]
+
+    assert specs("requirements.txt") == specs("requirements-vercel.txt")

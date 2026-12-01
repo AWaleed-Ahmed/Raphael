@@ -26,9 +26,31 @@ def lease_reap_interval_seconds() -> float:
         return 10.0
 
 
+def vercel_runtime() -> bool:
+    """Vercel mode, phase 5: serverless instances, no long-lived background work."""
+    return os.environ.get("RAPHAEL_RUNTIME", "").strip().lower() == "vercel"
+
+
+async def _reap_on_request(request: Request) -> None:
+    """Under RAPHAEL_RUNTIME=vercel, connector traffic drives lease reaping.
+
+    Ignis polls about once a second, so reaping at the start of every poll,
+    result and renewal replaces the background reaper, which a serverless
+    instance cannot run between requests.
+    """
+    if vercel_runtime():
+        await asyncio.to_thread(request.app.state.orchestrator.reap_expired)
+
+
 @asynccontextmanager
 async def dispatch_lifespan(application: Starlette):
     """Restore persisted routing before serving, then continuously reap expired leases."""
+    if vercel_runtime():
+        # No startup rehydrate either: the shared-state refresh loads jobs per
+        # transaction, and a cold start must not fail jobs another instance
+        # still holds in memory. Reaping is request-driven (_reap_on_request).
+        yield
+        return
     orchestrator = application.state.orchestrator
     orchestrator.rehydrate()
 
@@ -121,6 +143,7 @@ async def receive_result(request: Request) -> JSONResponse:
         )
         if tenant_id != principal.tenant_id or not principal.allows(ownership):
             return JSONResponse({"valid": False, "error": "tenant does not own job"}, status_code=403)
+        await _reap_on_request(request)
         # Graph hooks can block for seconds (for example model-backed diagnosis).
         # Keep the event loop available to authenticate and process lease heartbeats.
         result = await asyncio.to_thread(
@@ -185,6 +208,7 @@ async def next_tenant_job(request: Request) -> JSONResponse:
         principal = principal_from_request(request.headers.get("authorization"), "connector")
         if request.path_params["tenant_id"] != principal.tenant_id:
             return JSONResponse({"valid": False, "error": "tenant does not match bearer token"}, status_code=403)
+        await _reap_on_request(request)
         result = await asyncio.to_thread(
             request.app.state.orchestrator.next_tenant_action,
             principal.tenant_id,
@@ -210,6 +234,7 @@ async def renew_tenant_job_lease(request: Request) -> JSONResponse:
             )
         body = await _json_body(request)
         get_schemas().validate_payload("lease_renewal", body)
+        await _reap_on_request(request)
         result = await asyncio.to_thread(
             request.app.state.orchestrator.renew_action_lease,
             principal.tenant_id, request.path_params["job_id"], body, principal.connector_id

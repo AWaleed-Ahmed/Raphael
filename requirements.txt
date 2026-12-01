@@ -1,0 +1,25 @@
+# Vercel installs this file for api/index.py. It must stay identical to
+# requirements-vercel.txt (agent/tests/test_vercel_mode_core_without_ml.py checks).
+#
+# This is the union of agent/ and dispatch/ pyproject dependencies WITHOUT the
+# local-ML packages (numpy, scipy, scikit-learn, joblib). Local ML is off in v1,
+# and core boots without them. Install the packages themselves with --no-deps:
+#
+#   pip install -r requirements-vercel.txt
+#   pip install --no-deps ./agent ./dispatch
+#
+# agent/tests/test_vercel_mode_core_without_ml.py keeps this list in sync with
+# the pyproject files.
+certifi>=2026.10.19
+httpx>=0.27
+jsonschema>=4.22
+langgraph>=0.2
+pydantic>=2.7
+PyYAML>=6.0
+pytest>=8.2
+starlette>=0.38
+uvicorn>=0.30
+# Vercel mode only: Postgres driver for the Supabase-backed stores.
+psycopg[binary]>=3.2
+# Vercel mode only: AES-256-GCM for the connector fix loop's stored final patch.
+cryptography>=43.0

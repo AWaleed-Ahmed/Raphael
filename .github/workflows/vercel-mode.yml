@@ -229,3 +229,52 @@ jobs:
           if grep -qiE '[0-9]+ skipped' writers.log; then
             echo "::error::writer tests were skipped; the test database was not reachable"; exit 1
           fi
+
+  vercel-entry:
+    name: Vercel entry point across two instances (phase 5)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      RAPHAEL_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+      RAPHAEL_ALLOW_INSECURE_LOCAL: "1"
+      # As on Vercel: agent/ and dispatch/ are source paths, not installed packages.
+      PYTHONPATH: ${{ github.workspace }}/agent:${{ github.workspace }}/dispatch
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.121.0
+      - name: Start local Supabase Postgres and apply migrations
+        run: |
+          supabase db start
+          supabase db reset --local --no-seed
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install exactly what Vercel installs (requirements.txt)
+        run: |
+          python -m venv /tmp/vercel-env
+          /tmp/vercel-env/bin/python -m pip install --require-hashes -r requirements-bootstrap.txt
+          /tmp/vercel-env/bin/python -m pip install -r requirements.txt
+      - name: Entry point, keep-alive, request-driven reaping and the two-instance flow
+        working-directory: dispatch
+        run: |
+          set -o pipefail
+          /tmp/vercel-env/bin/python -m pytest -q -rs tests/test_vercel_runtime.py tests/test_vercel_two_instances.py 2>&1 | tee entry.log
+          if grep -qiE '[0-9]+ skipped' entry.log; then
+            echo "::error::Vercel entry tests were skipped; the test database was not reachable"; exit 1
+          fi
+
+  vercel-bundle:
+    name: Vercel function bundle fits and imports (phase 5)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Assemble the bundle as Vercel would and check it
+        run: |
+          python -m pip install --require-hashes -r requirements-bootstrap.txt
+          python tools/vercel_bundle.py --out "$RUNNER_TEMP/vercel-bundle"
