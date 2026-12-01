@@ -47,6 +47,11 @@ def record_event(event: dict[str, Any], *, root: Path | None = None) -> dict[str
     for key in ("input_excerpt", "output_excerpt"):
         normalized[key] = _excerpt(normalized.get(key))
     validate_agent("telemetry_event.json", normalized)
+    from raphael_agent.store.supabase_kv import append_event, writers_enabled
+
+    if root is None and writers_enabled():
+        append_event("telemetry", normalized)
+        return normalized
     target = (root or _data_dir()) / "telemetry.jsonl"
     target.parent.mkdir(parents=True, exist_ok=True)
     with target.open("a", encoding="utf-8") as handle:

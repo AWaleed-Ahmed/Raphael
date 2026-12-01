@@ -65,3 +65,38 @@ class CommandIdempotencyStore:
             for key in keys:
                 data[key] = stored
             self._save(data)
+
+
+class SupabaseCommandIdempotencyStore(CommandIdempotencyStore):
+    """Vercel mode: ``kv`` rows in namespace ``github_command_idempotency``."""
+
+    NAMESPACE = "github_command_idempotency"
+
+    def __init__(self) -> None:  # no data directory
+        self.path = None  # type: ignore[assignment]
+        self._lock = threading.Lock()
+
+    def get(self, *, comment_id: str | None, delivery_id: str | None) -> dict[str, Any] | None:
+        from raphael_agent.store.supabase_kv import kv_get
+
+        for key in self.keys(comment_id=comment_id, delivery_id=delivery_id):
+            value = kv_get(self.NAMESPACE, key)
+            if isinstance(value, dict):
+                return dict(value)
+        return None
+
+    def put(self, result: dict[str, Any], *, comment_id: str | None, delivery_id: str | None) -> None:
+        from raphael_agent.store.supabase_kv import kv_put
+
+        stored = json.loads(json.dumps(result, default=str))
+        for key in self.keys(comment_id=comment_id, delivery_id=delivery_id):
+            kv_put(self.NAMESPACE, key, stored)
+
+
+def open_command_idempotency(store: Any) -> CommandIdempotencyStore:
+    from raphael_agent.store.supabase_kv import store_is_supabase
+
+    if store_is_supabase(store):
+        return SupabaseCommandIdempotencyStore()
+    return CommandIdempotencyStore(store.root / "github_command_idempotency.json")
+

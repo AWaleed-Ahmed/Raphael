@@ -27,6 +27,9 @@ CORE_TABLES = (
     "raw_events",
     "decisions",
     "runs",
+    # Phase 4: generic tables for the remaining writers.
+    "events",
+    "kv",
 )
 
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import uuid
 from collections import defaultdict
 from pathlib import Path
@@ -162,7 +163,19 @@ def build_learning_snapshot(
     return snapshot
 
 
+def _snapshot_in_supabase(path: Path | None) -> bool:
+    from raphael_agent.store.supabase_kv import writers_enabled
+
+    return path is None and writers_enabled() and not os.environ.get("RAPHAEL_LEARNING_SNAPSHOT", "").strip()
+
+
 def save_learning_snapshot(snapshot: dict[str, Any], path: Path | None = None) -> Path:
+    if _snapshot_in_supabase(path):
+        from raphael_agent.store.supabase_kv import kv_put
+
+        validate_agent("learning_snapshot.json", snapshot)
+        kv_put("learning", "snapshot", snapshot)
+        return Path("supabase:raphael_core.kv/learning/snapshot")
     target = path or snapshot_path()
     target.parent.mkdir(parents=True, exist_ok=True)
     validate_agent("learning_snapshot.json", snapshot)
@@ -171,6 +184,17 @@ def save_learning_snapshot(snapshot: dict[str, Any], path: Path | None = None) -
 
 
 def load_learning_snapshot(path: Path | None = None) -> dict[str, Any] | None:
+    if _snapshot_in_supabase(path):
+        from raphael_agent.store.supabase_kv import kv_get
+
+        try:
+            data = kv_get("learning", "snapshot")
+            if data is None:
+                return None
+            validate_agent("learning_snapshot.json", data)
+            return data
+        except Exception:  # noqa: BLE001 — fail closed, like the file path
+            return None
     target = path or snapshot_path()
     if not target.is_file():
         return None

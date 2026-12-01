@@ -59,6 +59,10 @@ def _payload_fingerprint(payload: dict[str, Any]) -> str:
 
 
 def _read_action_log(store: RunStore) -> list[dict[str, Any]]:
+    from raphael_agent.store.supabase_kv import iter_events, store_is_supabase
+
+    if store_is_supabase(store):
+        return list(iter_events("interface_actions"))
     path = _actions_path(store)
     if not path.is_file():
         return []
@@ -75,6 +79,11 @@ def _read_action_log(store: RunStore) -> list[dict[str, Any]]:
 
 
 def _find_action(store: RunStore, action_id: str) -> dict[str, Any] | None:
+    from raphael_agent.store.supabase_kv import iter_events, store_is_supabase
+
+    if store_is_supabase(store):
+        rows = list(iter_events("interface_actions", contains={"action_id": action_id}))
+        return rows[-1] if rows else None
     for row in reversed(_read_action_log(store)):
         if row.get("action_id") == action_id:
             return row
@@ -82,6 +91,11 @@ def _find_action(store: RunStore, action_id: str) -> dict[str, Any] | None:
 
 
 def _append_action(store: RunStore, record: dict[str, Any]) -> None:
+    from raphael_agent.store.supabase_kv import append_event, store_is_supabase
+
+    if store_is_supabase(store):
+        append_event("interface_actions", json.loads(json.dumps(record, default=str)))
+        return
     path = _actions_path(store)
     path.parent.mkdir(parents=True, exist_ok=True)
     with _LOG_LOCK:

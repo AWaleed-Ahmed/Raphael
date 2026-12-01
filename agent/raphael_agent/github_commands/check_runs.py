@@ -77,11 +77,21 @@ def _load_sidecar(store: RunStore) -> dict[str, Any]:
 
 
 def _row(store: RunStore, run_id: str) -> dict[str, Any] | None:
+    from raphael_agent.store.supabase_kv import kv_get, store_is_supabase
+
+    if store_is_supabase(store):
+        row = kv_get("check_runs", run_id)
+        return row if isinstance(row, dict) else None
     row = _load_sidecar(store).get(run_id)
     return row if isinstance(row, dict) else None
 
 
 def _save_row(store: RunStore, run_id: str, row: dict[str, Any]) -> None:
+    from raphael_agent.store.supabase_kv import kv_put, store_is_supabase
+
+    if store_is_supabase(store):
+        kv_put("check_runs", run_id, row)
+        return
     path = _sidecar_path(store)
     path.parent.mkdir(parents=True, exist_ok=True)
     with _LOCK:

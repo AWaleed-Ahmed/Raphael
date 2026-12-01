@@ -20,9 +20,9 @@ from raphael_agent.github_commands.config import (
     command_rate_limit,
     command_team_logins,
 )
-from raphael_agent.github_commands.idempotency import CommandIdempotencyStore
+from raphael_agent.github_commands.idempotency import CommandIdempotencyStore, open_command_idempotency
 from raphael_agent.github_commands.parse import DEFERRED_VERBS, ParsedCommand, parse_command
-from raphael_agent.github_commands.rate_limit import CommandRateLimiter
+from raphael_agent.github_commands.rate_limit import CommandRateLimiter, open_command_rate_limiter
 from raphael_agent.github_commands.replies import (
     render_deferred,
     render_cancel_ack,
@@ -225,9 +225,7 @@ def handle_issue_comment_event(
     if parsed is None:
         return {"decision": "ignored", "reason": "not a raphael command"}
 
-    idemp = idempotency or CommandIdempotencyStore(
-        store.root / "github_command_idempotency.json"
-    )
+    idemp = idempotency or open_command_idempotency(store)
     prior = idemp.get(comment_id=comment_id, delivery_id=delivery_id)
     if prior is not None:
         replay = dict(prior)
@@ -235,10 +233,7 @@ def handle_issue_comment_event(
         replay["decision"] = prior.get("decision") or "idempotent_replay"
         return replay
 
-    limiter = rate_limiter or CommandRateLimiter(
-        store.root / "github_command_rate.json",
-        limit=command_rate_limit(),
-    )
+    limiter = rate_limiter or open_command_rate_limiter(store, limit=command_rate_limit())
     allowed, remaining = limiter.allow(owner or "_", repo or "_", actor or "_anonymous")
     if not allowed:
         reply = _redact(render_rate_limited(prefix=prefix))

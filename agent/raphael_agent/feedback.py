@@ -196,10 +196,34 @@ def feedback_from_pull_request_webhook(payload: dict[str, Any]) -> dict[str, Any
     )
 
 
+class SupabaseFeedbackRecorder(JsonlFeedbackRecorder):
+    """Vercel mode: the same validated rows, in the ``feedback`` events stream."""
+
+    def __init__(self) -> None:  # no data directory
+        self.path = None  # type: ignore[assignment]
+
+    def record(self, event: dict[str, Any]) -> dict[str, Any]:
+        from raphael_agent.store.supabase_kv import append_event
+
+        row = normalize_feedback_event(event)
+        validate_agent("feedback_event.json", _for_schema(row))
+        append_event("feedback", json.loads(json.dumps(row, default=str)))
+        return row
+
+    def iter_events(self) -> Iterator[dict[str, Any]]:
+        from raphael_agent.store.supabase_kv import iter_events
+
+        yield from iter_events("feedback")
+
+
 def default_feedback_recorder() -> FeedbackRecorder:
     mode = os.environ.get("RAPHAEL_FEEDBACK_RECORDER", "jsonl").strip().lower()
     if mode in {"off", "null", "none"}:
         return NullFeedbackRecorder()
+    from raphael_agent.store.supabase_kv import writers_enabled
+
+    if writers_enabled():
+        return SupabaseFeedbackRecorder()
     return JsonlFeedbackRecorder()
 
 
