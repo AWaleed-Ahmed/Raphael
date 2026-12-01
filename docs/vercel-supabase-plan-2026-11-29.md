@@ -125,13 +125,16 @@ jobs are green.
 
 ### Phase 4: remaining writers
 
-- Feedback, GitHub-command idempotency and rate limits, check-run and
-  auto-comment state, learning output and the local catalog use the events and
-  kv tables in Supabase mode.
-- **Tests:** a per-writer round trip on Supabase, plus "no file under the data
-  directory is written in Vercel mode" (the data directory is a read-only temp
-  directory in that test). Job **`supabase-writers`**.
-- **Done when:** a full webhook → connector → result flow writes nothing to disk.
+- **Migration `…_create_events_and_kv.sql`:** `raphael_core.events` for append-only streams and `raphael_core.kv` for namespaced documents. Both have RLS on and no grants. `store/supabase_kv.py` provides `append_event`, `iter_events`, `kv_get`, `kv_put`, and a row-locked `kv_update`.
+- **Streams:** feedback (`SupabaseFeedbackRecorder`), telemetry (`record_event`) and the interface action log (`runs.py`).
+- **kv namespaces:**
+  - command idempotency and rate limits (`open_command_idempotency` and `open_command_rate_limiter`; the rate window is one locked row per repo and actor);
+  - check-run and terminal-comment sidecars;
+  - the learning snapshot (unless `RAPHAEL_LEARNING_SNAPSHOT` names a file);
+  - local healthy-catalog entries.
+- **Selection:** sidecars bound to a run store follow that store, because `SupabaseRunStore.root` is `None`, which previously crashed these paths in Vercel mode. The rest follow `RAPHAEL_AGENT_STORE=supabase`. Default mode is unchanged.
+- **Tests:** a per-writer round trip, twelve instances racing for a rate limit of three, and catalog entries across instances. A webhook, run create and replay, feedback and escalate flow runs with a **read-only data directory**, and its fixture fails if anything was written under it. The writer tests run in job **`supabase-writers`** on the no-ML Vercel environment; the SQL privilege test runs in **`db-migrations`**.
+- **Done when:** the webhook and run-action flow writes nothing to disk. Phase 3b already covers the connector → result flow on Supabase.
 
 ### Phase 5: Vercel entry point
 
