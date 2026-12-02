@@ -137,7 +137,8 @@ const mockDetails = {
 };
 
 const state = {
-  runs: [...mockRuns],
+  // Live mode starts empty and loads real runs at startup; demo mode shows the samples.
+  runs: API_BASE ? [] : [...mockRuns],
   selectedRunId: "run-kgroot-7f31",
   filter: "all",
   query: "",
@@ -353,7 +354,7 @@ async function request(path, options = {}) {
 async function loadRuns(showLoading = true) {
   if (showLoading) { state.loading = true; render(); }
   if (!API_BASE) { state.loading = false; state.toast = { kind: "success", message: "Demo data refreshed" }; render(); return; }
-  try { const payload = await request("/v1/runs?limit=100"); state.runs = payload.runs || []; state.demoMode = false; state.toast = { kind: "success", message: "Runs refreshed" }; } catch (error) { state.demoMode = true; state.toast = { kind: "error", message: "Agent unavailable — showing demo data" }; } finally { state.loading = false; render(); }
+  try { const payload = await request("/v1/runs?limit=100"); state.runs = payload.runs || []; state.demoMode = false; state.toast = { kind: "success", message: "Runs refreshed" }; } catch (error) { state.demoMode = true; if (!state.runs.length) state.runs = [...mockRuns]; state.toast = { kind: "error", message: "Agent unavailable — showing demo data" }; } finally { state.loading = false; render(); }
 }
 
 async function apiAction(runId, verb, outcome, notes) {
@@ -368,3 +369,5 @@ async function apiCreate(body) {
 
 window.addEventListener("keydown", (event) => { if (event.key === "Escape") closeModal(); });
 render();
+// Live mode: fetch real runs immediately instead of waiting for a manual refresh.
+if (API_BASE) loadRuns();
