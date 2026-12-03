@@ -1,4 +1,5 @@
 import "./styles.css";
+import { createDetailCache, detailKey } from "./run-detail.js";
 
 const API_BASE = (import.meta.env.VITE_RAPHAEL_API_URL || "").replace(/\/$/, "");
 
@@ -219,7 +220,7 @@ function metrics() {
 }
 
 function render() {
-  const selected = mockDetails[state.selectedRunId] || state.runs.find((run) => run.run_id === state.selectedRunId) || mockDetails[mockRuns[0].run_id];
+  const selected = selectedDetail();
   const m = metrics();
   const runs = filteredRuns();
   document.querySelector("#app").innerHTML = `
@@ -247,6 +248,27 @@ function render() {
   bindEvents();
 }
 
+// Live mode: the list rows are summaries, so fetch the full record for the
+// selected run (cached per run id + updated_at). Demo mode reads the mocks.
+const detailCache = createDetailCache((runId) => request(`/v1/runs/${encodeURIComponent(runId)}`));
+
+function selectedDetail() {
+  if (state.demoMode) return mockDetails[state.selectedRunId] || state.runs.find((run) => run.run_id === state.selectedRunId) || mockDetails[mockRuns[0].run_id];
+  const summary = state.runs.find((run) => run.run_id === state.selectedRunId) || state.runs[0];
+  if (!summary) return null;
+  state.selectedRunId = summary.run_id;
+  const key = detailKey(summary.run_id, summary.updated_at);
+  const status = detailCache.status(key);
+  if (status === "ready") return detailCache.get(key);
+  if (status === "idle") detailCache.load(summary.run_id, summary.updated_at).then(render);
+  return { ...summary, detail_state: status === "error" ? "error" : "loading", detail_error: detailCache.error(key)?.message };
+}
+
+function detailLoadNotice(run) {
+  if (run.detail_state === "error") return `<div class="detail-section"><div class="validation-row failed"><span>${icon("alert")}</span><div><strong>Could not load the run record</strong><p>${esc(run.detail_error || "Request failed")}</p></div><button class="outline-button small" data-detail-reload="${esc(run.run_id)}">${icon("refresh")} Retry</button></div></div>`;
+  return `<div class="detail-section"><div class="validation-pending"><span class="pulse"></span><div><strong>Loading run record</strong><p>Fetching evidence, diagnosis, patches, and audit events.</p></div></div></div>`;
+}
+
 function navItem(text, iconName, active = false, count = "") { return `<button class="nav-item ${active ? "active" : ""}">${icon(iconName)}<span>${text}</span>${count ? `<em>${count}</em>` : ""}</button>`; }
 function filterTab(value, text, count) { return `<button class="filter-tab ${state.filter === value ? "active" : ""}" data-filter="${value}">${text}<span>${count}</span></button>`; }
 
@@ -257,6 +279,7 @@ function runRow(run) {
 
 function detailPanel(run) {
   if (!run) return `<div class="detail-empty">Select a run to inspect its evidence.</div>`;
+  if (run.detail_state) return `<div class="detail-header"><div><p class="eyebrow">RUN DETAIL</p><h2>${esc(run.repository?.owner)}/${esc(run.repository?.name)}</h2><p class="detail-id">${esc(run.run_id)} <span>·</span> ${esc(String(run.commit_sha || "").slice(0, 12))}</p></div></div><div class="detail-status-row"><div>${statusBadge(run.status)}</div><span>Updated ${formatDate(run.updated_at)}</span></div>${detailLoadNotice(run)}`;
   const diagnosis = run.diagnosis || {};
   const classification = diagnosis.classification || {};
   const signature = run.failure_signature || {};
@@ -273,6 +296,7 @@ function deliveryBlock(run) {
 
 function bindEvents() {
   document.querySelectorAll("[data-run-id]").forEach((el) => el.addEventListener("click", () => { state.selectedRunId = el.dataset.runId; render(); }));
+  document.querySelectorAll("[data-detail-reload]").forEach((el) => el.addEventListener("click", () => { const run = state.runs.find((item) => item.run_id === el.dataset.detailReload); detailCache.load(el.dataset.detailReload, run?.updated_at).then(render); render(); }));
   document.querySelectorAll("[data-filter]").forEach((el) => el.addEventListener("click", () => { state.filter = el.dataset.filter; render(); }));
   const search = document.querySelector("#run-search");
   if (search) search.addEventListener("input", (event) => { state.query = event.target.value; render(); const input = document.querySelector("#run-search"); input?.focus(); input?.setSelectionRange(state.query.length, state.query.length); });
