@@ -35,7 +35,7 @@ export function identityView(me, tenant, { demo = false, formatDate = (value) =>
 export const DEMO_IDENTITY = {
   github_login: "demo-user",
   expires_at: null,
-  tenants: [{ tenant_id: "demo", role: "operator", github_login: "Demo workspace", account_type: "Organization" }],
+  tenants: [{ tenant_id: "demo", role: "operator", github_login: "acme-platform", account_type: "Organization" }],
 };
 
 export const TENANT_KEY = "raphael.tenant";
