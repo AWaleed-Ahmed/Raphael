@@ -307,6 +307,7 @@ function render() {
   const selected = selectedDetail();
   const m = metrics();
   const runs = filteredRuns();
+  const scrolled = [".sidebar", ".main-content"].map((selector) => [selector, document.querySelector(selector)?.scrollTop || 0]);
   document.querySelector("#app").innerHTML = `
     <div class="app-shell">
       <aside class="sidebar">
@@ -315,7 +316,7 @@ function render() {
         <nav class="nav"><div class="nav-label">Workspace</div>${navItem("Overview", "grid", true)}${navItem("Incidents", "activity", false, `${m.attention}`)}${navItem("Deployments", "layers")}${navItem("Integrations", "plug")}<div class="nav-label nav-label-lower">Manage</div>${navItem("Settings", "settings")}</nav>
         <div class="sidebar-footer"><div class="plan-card"><div class="plan-top"><span>TRIAL</span><span>7 days left</span></div><div class="plan-title">4 / 10 remediations</div><div class="progress"><span style="width:40%"></span></div><button class="text-button">View usage ${icon("arrow")}</button></div><div class="user-row"><div class="user-avatar">AW</div><div><strong>Alex Waleed</strong><span>Administrator</span></div><span class="chevron">⌄</span></div></div>
       </aside>
-      <main class="main-content">
+      <main class="main-content" tabindex="-1">
         <header class="topbar"><div class="breadcrumbs"><span>Workspace</span><b>/</b><strong>Overview</strong></div><div class="topbar-actions"><div class="connection-pill"><span></span>${state.demoMode ? "Demo data" : "Agent connected"}</div><button class="icon-button" title="Refresh" data-action="refresh">${icon("refresh")}</button><div class="topbar-avatar">AW</div></div></header>
         <section class="page-content">
           <div class="welcome-row"><div><p class="eyebrow">MONDAY, AUGUST 17, 2026</p><h1>Good morning, Alex <span>✦</span></h1><p class="lede">Here’s what Raphael is watching across your deployments.</p></div><button class="primary-button" data-action="new-run">${icon("plus")} Start diagnostic</button></div>
@@ -329,6 +330,9 @@ function render() {
     ${state.toast ? `<div class="toast ${state.toast.kind}"><span>${state.toast.kind === "success" ? icon("check") : icon("alert")}</span>${esc(state.toast.message)}</div>` : ""}
     <div id="modal-root"></div>
   `;
+  for (const [selector, top] of scrolled) document.querySelector(selector).scrollTop = top;
+  // The page scrolls inside <main>; keep it focused so arrow and page keys still work.
+  if (document.activeElement === document.body) document.querySelector(".main-content").focus({ preventScroll: true });
   bindEvents();
 }
 

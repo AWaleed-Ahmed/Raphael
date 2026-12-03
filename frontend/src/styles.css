@@ -68,8 +68,11 @@ svg {
   stroke-linejoin: round;
   stroke-width: 1.8;
 }
+/* The shell is exactly one viewport tall: sidebar and main each scroll on their own. */
 .app-shell {
-  min-height: 100vh;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
   display: flex;
 }
 .sidebar {
@@ -80,6 +83,13 @@ svg {
   display: flex;
   flex-direction: column;
   padding: 23px 15px 15px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+.sidebar > * {
+  flex-shrink: 0;
 }
 .brand {
   display: flex;
@@ -285,6 +295,12 @@ svg {
 .main-content {
   min-width: 0;
   flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: var(--line) transparent;
+}
+.main-content:focus {
+  outline: none;
 }
 .topbar {
   height: 70px;
