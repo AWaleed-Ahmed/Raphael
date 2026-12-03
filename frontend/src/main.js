@@ -327,7 +327,7 @@ function render() {
       <aside class="sidebar" id="sidebar">
         <div class="brand"><div class="brand-mark">R</div><div class="brand-text"><strong>raphael</strong><span>deployment intelligence</span></div><button type="button" class="icon-button sidebar-toggle" id="sidebar-toggle" aria-label="Toggle sidebar" aria-controls="sidebar" aria-expanded="${!state.sidebarCollapsed}" data-tip="${toggleTip()}" data-tip-always>${phosphor("sidebar-simple")}</button></div>
         <div class="workspace-switcher" data-tip="Acme Platform"><div class="workspace-avatar">A</div><div class="workspace-text"><small>Workspace</small><strong>Acme Platform</strong></div><span class="chevron">⌄</span></div>
-        <nav class="nav"><div class="nav-label">Workspace</div>${navItem("Overview", "grid", true)}${navItem("Incidents", "activity", false, `${m.attention}`)}${navItem("Deployments", "layers")}${navItem("Integrations", "plug")}<div class="nav-label nav-label-lower">Manage</div>${navItem("Settings", "settings")}</nav>
+        <nav class="nav"><div class="nav-label">Workspace</div>${navItem("Overview", "grid", true)}${navItem("Incidents", "activity", false, `${m.attention}`)}${navItem("Deployments", "layers")}${navItem("Integrations", "plug")}</nav>
         <div class="sidebar-footer"><button type="button" class="user-row" id="profile-trigger-side" popovertarget="profile-menu" aria-haspopup="dialog" aria-expanded="false" aria-label="Profile: ${esc(USER.name)}" data-tip="${esc(USER.name)}"><span class="user-avatar" aria-hidden="true">${esc(USER.initials)}</span><span class="user-text"><strong>${esc(USER.name)}</strong><span>${esc(USER.role)}</span></span><span class="chevron" aria-hidden="true">⌄</span></button></div>
       </aside>
       <main class="main-content" tabindex="-1">
@@ -527,7 +527,8 @@ const profileMenu = createProfileMenu({
   icons: { settings: icon("settings"), signOut: phosphor("sign-out") },
   usage: usageData,
   onOpen: loadMetrics,
-  onSettings: () => { const nav = document.querySelector('[data-nav="Settings"]'); nav?.click(); nav?.focus(); },
+  // No settings page exists yet, so say so instead of doing nothing.
+  onSettings: () => { state.toast = { kind: "error", message: "Settings has no page yet" }; render(); document.querySelector("#profile-trigger-side")?.focus(); },
 });
 render();
 // Live mode: fetch real runs immediately instead of waiting for a manual refresh.
