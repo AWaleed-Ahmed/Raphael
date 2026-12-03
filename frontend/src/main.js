@@ -4,6 +4,7 @@ import { renderRunSections } from "./run-detail-sections.js";
 import "./run-detail.css";
 import { createTooltips, loadCollapsed, saveCollapsed } from "./sidebar.js";
 import { createProfileMenu, demoMetrics } from "./profile-menu.js";
+import { DEMO_IDENTITY, TENANT_KEY, applyTenantSwitch, identityView, pickTenant, roleAllows, userInitials } from "./session.js";
 
 const API_BASE = (import.meta.env.VITE_RAPHAEL_API_URL || "").replace(/\/$/, "");
 
@@ -235,10 +236,14 @@ const state = {
   sidebarCollapsed: loadCollapsed(),
   metrics: null,
   metricsError: "",
+  // /v1/me payload; demo mode shows a labelled demo identity instead of a real user.
+  me: API_BASE ? null : DEMO_IDENTITY,
+  tenantId: API_BASE ? "" : DEMO_IDENTITY.tenants[0].tenant_id,
+  noInstallation: false,
 };
 
-// The signed-in user as the shell shows it. Identity is not fetched here.
-const USER = { initials: "AW", name: "Alex Waleed", role: "Administrator" };
+// The signed-in user as the shell shows it, from GET /v1/me (see ensureTenant).
+const currentUser = () => identityView(state.me, currentTenant(), { demo: !API_BASE, formatDate });
 
 function icon(name) {
   const paths = {
@@ -321,20 +326,21 @@ function render() {
   const selected = selectedDetail();
   const m = metrics();
   const runs = filteredRuns();
+  const user = currentUser();
   const scrolled = [".sidebar", ".main-content"].map((selector) => [selector, document.querySelector(selector)?.scrollTop || 0]);
   tooltips.hide();
   document.querySelector("#app").innerHTML = `
     <div class="app-shell ${state.sidebarCollapsed ? "nav-collapsed" : ""}">
       <aside class="sidebar" id="sidebar">
         <div class="brand"><img class="brand-mark" src="/brands/raphael-white.svg" alt="" aria-hidden="true"><div class="brand-text"><strong>raphael</strong><span>deployment intelligence</span></div><button type="button" class="icon-button sidebar-toggle" id="sidebar-toggle" aria-label="Toggle sidebar" aria-controls="sidebar" aria-expanded="${!state.sidebarCollapsed}" data-tip="${toggleTip()}" data-tip-always>${icon("sidebar")}</button></div>
-        <div class="workspace-switcher" data-tip="Acme Platform"><div class="workspace-avatar">A</div><div class="workspace-text"><small>Workspace</small><strong>Acme Platform</strong></div><span class="chevron">⌄</span></div>
+        ${workspaceSwitcher()}
         <nav class="nav"><div class="nav-label">Workspace</div>${navItem("Overview", "grid", true)}${navItem("Incidents", "activity", false, `${m.attention}`)}${navItem("Deployments", "layers")}${navItem("Integrations", "plug")}</nav>
-        <div class="sidebar-footer"><button type="button" class="user-row" id="profile-trigger-side" popovertarget="profile-menu" aria-haspopup="dialog" aria-expanded="false" aria-label="Profile: ${esc(USER.name)}" data-tip="${esc(USER.name)}"><span class="user-avatar" aria-hidden="true">${esc(USER.initials)}</span><span class="user-text"><strong>${esc(USER.name)}</strong><span>${esc(USER.role)}</span></span><span class="chevron" aria-hidden="true">⌄</span></button></div>
+        <div class="sidebar-footer"><button type="button" class="user-row" id="profile-trigger-side" popovertarget="profile-menu" aria-haspopup="dialog" aria-expanded="false" aria-label="Profile: ${esc(user.name)}" data-tip="${esc(user.name)}"><span class="user-avatar" aria-hidden="true">${esc(user.initials)}</span><span class="user-text"><strong>${esc(user.name)}</strong><span title="${esc([user.role, user.session].filter(Boolean).join(" · "))}">${esc(user.role)}</span></span><span class="chevron" aria-hidden="true">⌄</span></button></div>
       </aside>
-      <main class="main-content" tabindex="-1">
-        <header class="topbar"><div class="breadcrumbs"><span>Workspace</span><b>/</b><strong>Overview</strong></div><div class="topbar-actions">${state.demoMode ? "" : `<div class="connection-pill"><span></span>Agent connected</div>`}<button class="icon-button" title="Refresh" data-action="refresh">${icon("refresh")}</button><button type="button" class="topbar-avatar" id="profile-trigger-top" popovertarget="profile-menu" data-placement="below" aria-haspopup="dialog" aria-expanded="false" aria-label="Profile: ${esc(USER.name)}">${esc(USER.initials)}</button></div></header>
-        <section class="page-content">
-          <div class="welcome-row"><div><p class="eyebrow">MONDAY, AUGUST 17, 2026</p><h1>Good morning, Alex</h1><p class="lede">Here’s what Raphael is watching across your deployments.</p></div><button class="primary-button" data-action="new-run">${icon("plus")} Start diagnostic</button></div>
+      <main class="main-content ${state.noInstallation ? "no-installation" : ""}" tabindex="-1">
+        <header class="topbar"><div class="breadcrumbs"><span>Workspace</span><b>/</b><strong>Overview</strong></div><div class="topbar-actions">${state.demoMode ? "" : `<div class="connection-pill"><span></span>Agent connected</div>`}<button class="icon-button" title="Refresh" data-action="refresh">${icon("refresh")}</button><button type="button" class="topbar-avatar" id="profile-trigger-top" popovertarget="profile-menu" data-placement="below" aria-haspopup="dialog" aria-expanded="false" aria-label="Profile: ${esc(user.name)}">${esc(user.initials)}</button></div></header>
+        ${state.noInstallation ? installScreen() : ""}<section class="page-content">
+          <div class="welcome-row"><div><p class="eyebrow">MONDAY, AUGUST 17, 2026</p><h1>Good morning${state.me ? `, ${esc(state.me.github_login)}` : ""}</h1><p class="lede">Here’s what Raphael is watching across your deployments.</p></div><button class="primary-button" data-action="new-run" ${hasRole("producer") ? "" : `disabled title="Starting a diagnostic needs the producer or operator role"`}>${icon("plus")} Start diagnostic</button></div>
           ${state.demoMode ? `<div class="demo-banner"><div><strong>You're exploring demo data</strong><span>Connect your Raphael agent to see live incidents, evidence, and validated fixes.</span></div><button class="banner-action" data-action="connect">Connect agent ${icon("arrow")}</button></div>` : ""}
           <div class="metric-grid"><div class="metric-card"><div class="metric-label">Active runs <span class="metric-icon blue">${icon("activity")}</span></div><div class="metric-value">${m.active}</div><div class="metric-foot"><span class="trend neutral">● monitoring</span><span>right now</span></div></div><div class="metric-card"><div class="metric-label">Fixes validated <span class="metric-icon green">${icon("check")}</span></div><div class="metric-value">${m.recovered}</div><div class="metric-foot"><span class="trend up">↑ 18%</span><span>vs last week</span></div></div><div class="metric-card"><div class="metric-label">Needs attention <span class="metric-icon orange">${icon("alert")}</span></div><div class="metric-value">${m.attention}</div><div class="metric-foot"><span class="trend down">↓ 2</span><span>vs last week</span></div></div><div class="metric-card accent-card"><div class="metric-label">Reliability score <span class="metric-icon violet">${icon("activity")}</span></div><div class="metric-value">${m.reliability}</div><div class="metric-foot"><span class="trend up">↑ 0.8%</span><span>last 30 days</span></div></div></div>
           <div class="section-heading"><div><h2>Recent runs</h2><p>Every signal, hypothesis, and sandbox result in one place.</p></div><button class="outline-button" data-action="view-all">View all ${icon("arrow")}</button></div>
@@ -411,7 +417,7 @@ function runRow(run) {
 
 function detailPanel(run) {
   if (!run) return `<div class="detail-empty">Select a run to inspect its evidence.</div>`;
-  return `<div class="detail-header"><div><p class="eyebrow">RUN DETAIL</p><h2>${esc(run.repository.owner)}/${esc(run.repository.name)}</h2><p class="detail-id">${esc(run.run_id)} <span>·</span> ${esc(run.commit_sha.slice(0, 12))}</p></div><button class="icon-button">${icon("more")}</button></div><div class="detail-actions">${run.status === "running" ? `<button class="outline-button small" data-action="escalate" data-run="${run.run_id}">Escalate</button>` : `<button class="outline-button small" data-action="retry" data-run="${run.run_id}">${icon("refresh")} Retry</button>`}<button class="primary-button small" data-action="feedback" data-run="${run.run_id}">Give feedback</button></div><div class="detail-status-row"><div>${statusBadge(run.status)}</div><span>Updated ${formatDate(run.updated_at)}</span></div>${run.detail_state ? detailLoadNotice(run) : renderRunSections(run, { delivery: run.pull_request_url ? deliveryBlock(run) : "" })}<div class="detail-footer"><span>Created ${formatDate(run.created_at)}</span><button class="link-button">Open audit log ${icon("arrow")}</button></div>`;
+  return `<div class="detail-header"><div><p class="eyebrow">RUN DETAIL</p><h2>${esc(run.repository.owner)}/${esc(run.repository.name)}</h2><p class="detail-id">${esc(run.run_id)} <span>·</span> ${esc(run.commit_sha.slice(0, 12))}</p></div><button class="icon-button">${icon("more")}</button></div><div class="detail-actions">${run.status === "running" ? `<button class="outline-button small" data-action="escalate" data-run="${run.run_id}" ${operatorOnly()}>Escalate</button>` : `<button class="outline-button small" data-action="retry" data-run="${run.run_id}" ${operatorOnly()}>${icon("refresh")} Retry</button>`}<button class="primary-button small" data-action="feedback" data-run="${run.run_id}" ${operatorOnly()}>Give feedback</button></div>${canOperate() ? "" : `<p class="role-note">View only. Retry, escalate and feedback need the operator role on ${esc(currentTenant()?.github_login || "this workspace")}.</p>`}<div class="detail-status-row"><div>${statusBadge(run.status)}</div><span>Updated ${formatDate(run.updated_at)}</span></div>${run.detail_state ? detailLoadNotice(run) : renderRunSections(run, { delivery: run.pull_request_url ? deliveryBlock(run) : "" })}<div class="detail-footer"><span>Created ${formatDate(run.created_at)}</span><button class="link-button">Open audit log ${icon("arrow")}</button></div>`;
 }
 
 function deliveryBlock(run) {
@@ -429,10 +435,12 @@ function bindEvents() {
   const search = document.querySelector("#run-search");
   if (search) search.addEventListener("input", (event) => { state.query = event.target.value; render(); const input = document.querySelector("#run-search"); input?.focus(); input?.setSelectionRange(state.query.length, state.query.length); });
   document.querySelectorAll("[data-action]").forEach((el) => el.addEventListener("click", () => handleAction(el.dataset.action, el.dataset.run)));
+  document.querySelector("[data-tenant-select]")?.addEventListener("change", (event) => switchTenant(event.target.value));
 }
 
 async function handleAction(action, runId) {
   if (action === "refresh") return loadRuns();
+  if (action === "reload-session") return window.location.reload();
   if (action === "new-run" || action === "connect") return openCreateModal();
   if (action === "view-all") { state.filter = "all"; state.query = ""; render(); return; }
   if (!runId) return;
@@ -469,7 +477,6 @@ function closeModal() { document.querySelector("#modal-root").innerHTML = ""; }
 // Behind the authenticated Next.js proxy (VITE_RAPHAEL_API_URL=/api/core) the browser
 // never sees a token: the session lives in an HttpOnly cookie on this site.
 const PROXIED = API_BASE.startsWith("/api/core");
-const TENANT_KEY = "raphael.tenant";
 let tenantReady = null;
 
 function storedTenant() { try { return localStorage.getItem(TENANT_KEY) || ""; } catch { return ""; } }
@@ -482,12 +489,48 @@ async function ensureTenant() {
     const response = await fetch(`${API_BASE}/v1/me/`, { headers: { Accept: "application/json" } });
     if (response.status === 401) { window.location.assign("/auth/login/"); await new Promise(() => {}); }
     const me = await response.json().catch(() => ({}));
-    const tenants = (me.tenants || []).map((item) => item.tenant_id);
-    const chosen = tenants.includes(storedTenant()) ? storedTenant() : tenants[0] || "";
+    const chosen = pickTenant(me.tenants, storedTenant());
     try { if (chosen) localStorage.setItem(TENANT_KEY, chosen); else localStorage.removeItem(TENANT_KEY); } catch {}
+    state.me = me; state.tenantId = chosen; state.noInstallation = !chosen;
+    profileMenu.setUser(currentUser());
     if (!chosen) throw new Error("No Raphael installation yet — install the GitHub App on an account or org first");
   })();
   return tenantReady;
+}
+
+// --- Session, identity and tenancy -------------------------------------------------
+const APP_SLUG = import.meta.env.VITE_RAPHAEL_GITHUB_APP_SLUG || "";
+
+function currentTenant() { return state.me?.tenants?.find((item) => item.tenant_id === state.tenantId) || null; }
+// Before /v1/me answers behind the proxy nothing is allowed; a direct token deployment
+// has no session to inspect, so the core's own role check is the only gate there.
+function hasRole(needed) { return state.me ? roleAllows(currentTenant()?.role, needed) : !PROXIED; }
+function canOperate() { return hasRole("operator"); }
+function operatorOnly() { return canOperate() ? "" : `disabled title="Needs the operator role"`; }
+
+function switchTenant(tenantId) {
+  if (!applyTenantSwitch({ state, cache: detailCache, storage: { setItem: (key, value) => localStorage.setItem(key, value) }, tenantId })) return;
+  profileMenu.setUser(currentUser());
+  // Re-rendering replaces the select; keep keyboard focus on it across the reload.
+  const refocus = () => document.querySelector("[data-tenant-select]")?.focus({ preventScroll: true });
+  loadRuns().then(refocus);
+  refocus();
+}
+
+// The tenant picker is a native select laid over the slot, so it works the same
+// on the open sidebar and the collapsed rail, by pointer and by keyboard.
+function workspaceSwitcher() {
+  const tenants = state.me?.tenants || [];
+  const tenant = currentTenant();
+  const name = tenant?.github_login || (PROXIED ? "No workspace" : "Agent workspace");
+  const kind = !API_BASE ? "Demo workspace" : tenant?.account_type === "User" ? "Personal account" : tenant ? "Organization" : "Workspace";
+  const picker = tenants.length > 1 ? `<select class="workspace-select" data-tenant-select aria-label="Switch workspace, current ${esc(name)}">${tenants.map((item) => `<option value="${esc(item.tenant_id)}" ${item.tenant_id === state.tenantId ? "selected" : ""}>${esc(item.github_login)} · ${esc(label(item.role))}</option>`).join("")}</select><span class="chevron" aria-hidden="true">⌄</span>` : "";
+  return `<div class="workspace-switcher ${picker ? "can-switch" : ""}" data-tip="${esc(name)}${picker ? " · Switch workspace" : ""}"><div class="workspace-avatar" aria-hidden="true">${tenant || !PROXIED ? esc(userInitials(name).slice(0, 1)) : "–"}</div><div class="workspace-text"><small>${esc(kind)}</small><strong title="${esc(name)}">${esc(name)}</strong></div>${picker}</div>`;
+}
+
+function installScreen() {
+  const install = APP_SLUG ? `<a class="primary-button" href="https://github.com/apps/${encodeURIComponent(APP_SLUG)}/installations/new" target="_blank" rel="noreferrer">Install the GitHub App ${icon("external")}</a>` : "";
+  return `<section class="page-content install-screen"><div class="install-card"><h1>Install Raphael on GitHub</h1><p class="lede">You're signed in as <strong>${esc(state.me?.github_login || "a GitHub user")}</strong>, but none of your GitHub accounts or organizations has the Raphael GitHub App yet.</p><ol class="install-steps"><li>Install the app on your account or on an organization you administer.</li><li>Pick the repositories Raphael may watch.</li><li>Come back and check again. Organization admins get the operator role; other members can view runs.</li></ol><div class="install-actions">${install}<button class="outline-button" data-action="reload-session">${icon("refresh")} Check again</button></div></div></section>`;
 }
 
 async function request(path, options = {}) {
@@ -506,7 +549,7 @@ async function request(path, options = {}) {
 async function loadRuns(showLoading = true) {
   if (showLoading) { state.loading = true; render(); }
   if (!API_BASE) { state.loading = false; state.toast = { kind: "success", message: "Demo data refreshed" }; render(); return; }
-  try { const payload = await request("/v1/runs?limit=100"); state.runs = payload.runs || []; state.demoMode = false; state.toast = { kind: "success", message: "Runs refreshed" }; } catch (error) { state.demoMode = true; if (!state.runs.length) state.runs = [...mockRuns]; state.toast = { kind: "error", message: "Agent unavailable — showing demo data" }; } finally { state.loading = false; render(); }
+  try { const payload = await request("/v1/runs?limit=100"); state.runs = payload.runs || []; state.demoMode = false; state.toast = { kind: "success", message: "Runs refreshed" }; } catch (error) { if (state.noInstallation) { state.demoMode = false; state.runs = []; return; } state.demoMode = true; if (!state.runs.length) state.runs = [...mockRuns]; state.toast = { kind: "error", message: "Agent unavailable — showing demo data" }; } finally { state.loading = false; render(); }
 }
 
 async function apiAction(runId, verb, outcome, notes) {
@@ -522,7 +565,7 @@ async function apiCreate(body) {
 window.addEventListener("keydown", (event) => { if (event.key === "Escape") closeModal(); });
 const tooltips = createTooltips();
 const profileMenu = createProfileMenu({
-  user: USER,
+  user: currentUser(),
   // Logging out needs the proxy's session cookie; demo and direct-token builds have none.
   signOut: PROXIED,
   icons: { profile: icon("user"), usage: icon("chart"), personalize: icon("sliders"), settings: icon("settings"), help: icon("help"), logOut: icon("logout") },
