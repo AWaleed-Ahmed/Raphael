@@ -57,7 +57,7 @@ function statusTone(status) {
 function pipelineSection(run) {
   const current = run.current_node;
   const terminal = TERMINAL.includes(run.status);
-  const index = current ? NODES.indexOf(current) : terminal ? NODES.length : -1;
+  const index = current ? NODES.indexOf(current) : -1;
   if (index < 0 && !run.attempt_count && !run.terminal_reason) return "";
   const budget = run.budget_snapshot || {};
   const steps = NODES.map((node, i) => {
@@ -65,7 +65,7 @@ function pipelineSection(run) {
     return `<li class="rd-step ${state}" title="${esc(label(node))}"><span></span>${esc(label(node === "publish_or_escalate" ? "deliver" : node))}</li>`;
   }).join("");
   const attempts = run.attempt_count ? `${run.attempt_count.diagnosis ?? 0}${budget.max_diagnosis_attempts ? ` / ${budget.max_diagnosis_attempts}` : ""} diagnosis · ${run.attempt_count.patch ?? 0}${budget.max_patch_attempts ? ` / ${budget.max_patch_attempts}` : ""} patch` : "";
-  return section("Pipeline progress", current && !terminal ? `Now in ${label(current)}` : "Where the run stopped", `<ol class="rd-steps">${steps}</ol>${kv([["Attempts", esc(attempts)], ["Terminal reason", run.terminal_reason ? esc(label(run.terminal_reason)) : ""], ["Retry of", esc(run.parent_run_id || "")]])}`);
+  return section("Pipeline progress", current && !terminal ? `Now in ${label(current)}` : "Where the run stopped", `${index >= 0 ? `<ol class="rd-steps">${steps}</ol>` : ""}${kv([["Attempts", esc(attempts)], ["Terminal reason", run.terminal_reason ? esc(label(run.terminal_reason)) : ""], ["Retry of", esc(run.parent_run_id || "")]])}`);
 }
 
 function contextSection(run) {
