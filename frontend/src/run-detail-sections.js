@@ -99,15 +99,14 @@ function signatureSection(run) {
   const sig = run.failure_signature || {};
   const norm = sig.normalized || {};
   if (!has(sig) && !run.failure_fingerprint) return "";
-  const body = `<div class="fingerprint-box"><code>${esc(sig.key || "Awaiting observation")}</code>${kv([
+  const body = `<div class="fingerprint-box">${sig.key ? `<code>${esc(sig.key)}</code>` : `<span class="rd-meta">No failure signature observed yet</span>`}${kv([
     ["Class", sig.class ? esc(label(sig.class)) : ""],
     ["Confidence", sig.confidence != null ? pct(sig.confidence) : ""],
     ["Reason", esc(norm.reason || "")],
     ["Resource", norm.resource_name ? esc(`${norm.resource_kind ? `${norm.resource_kind}/` : ""}${norm.resource_name}`) : ""],
     ["Message", esc(norm.message || "")],
-    ["Fingerprint", run.failure_fingerprint ? `<code>${esc(run.failure_fingerprint)}</code>` : ""],
     ["Correlation key", run.correlation?.provisional_failure_key ? `<code>${esc(run.correlation.provisional_failure_key)}</code>` : ""],
-  ])}</div>`;
+  ])}${run.failure_fingerprint ? `<dl class="rd-kv rd-wide"><div><dt>Fingerprint</dt><dd><code>${esc(run.failure_fingerprint)}</code></dd></div></dl>` : ""}</div>`;
   return section("Failure signature", "Stable signal used for comparison", body);
 }
 

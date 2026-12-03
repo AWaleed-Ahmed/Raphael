@@ -107,3 +107,4 @@
 .rd-more summary { cursor: pointer; color: var(--muted); font-size: 11px; }
 .rd-more summary:hover { color: var(--text); }
 .rd-more > .rd-evidence, .rd-more > .rd-timeline, .rd-more > .rd-pre { margin-top: 8px; }
+.rd-kv.rd-wide { grid-template-columns: minmax(0, 1fr); }
