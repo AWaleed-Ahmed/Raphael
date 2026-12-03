@@ -4,7 +4,9 @@ const POPOVER_ID = "profile-menu";
 const GAP = 8;
 
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" }[char]));
-const label = (value) => { const text = String(value).replaceAll("_", " "); return text.charAt(0).toUpperCase() + text.slice(1); };
+const sentence = (value) => { const text = String(value).replaceAll("_", " "); return text.charAt(0).toUpperCase() + text.slice(1); };
+// Statuses are worded exactly as the run badges word them.
+const titled = (value) => String(value).replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 const count = (value) => new Intl.NumberFormat("en").format(Number(value) || 0);
 const money = (value) => new Intl.NumberFormat("en", { style: "currency", currency: "USD", maximumFractionDigits: value > 0 && value < 0.01 ? 4 : 2 }).format(value);
 
@@ -35,7 +37,7 @@ export function demoMetrics(runs, records) {
 
 const row = (name, value) => `<div class="usage-row"><dt title="${esc(name)}">${esc(name)}</dt><dd>${esc(value)}</dd></div>`;
 
-function group(title, counts) {
+function group(title, counts, label) {
   const entries = Object.entries(counts || {}).sort((a, b) => b[1] - a[1]);
   if (!entries.length) return "";
   return `<h4>${title}</h4><dl>${entries.map(([name, value]) => row(label(name), count(value))).join("")}</dl>`;
@@ -51,7 +53,7 @@ export function usageSection({ demo = false, metrics = null, error = "", records
     ? `<h4>Model spend, ${count(spent.runs)} ${demo ? "sample" : "opened"} run${spent.runs === 1 ? "" : "s"}</h4><dl>${row("Tokens", count(spent.tokens))}${row("Estimated cost", money(spent.cost))}</dl>`
     : `<p class="usage-note">Open a run to total its tokens and cost.</p>`;
   const stale = error ? `<p class="usage-note">Could not refresh: ${esc(error)}.</p>` : "";
-  return `${head}<dl>${row("Runs", count(metrics.runs_total))}${row("Patch attempts", count(metrics.patch_attempts_total))}</dl>${group("Runs by status", metrics.by_terminal_status)}${group("Publishes", metrics.publish_modes)}${spend}${stale}`;
+  return `${head}<dl class="usage-totals">${row("Runs", count(metrics.runs_total))}${row("Patch attempts", count(metrics.patch_attempts_total))}</dl>${group("Runs by status", metrics.by_terminal_status, titled)}${group("Runs by publish mode", metrics.publish_modes, sentence)}${spend}${stale}`;
 }
 
 export function profileMenuMarkup({ user, signOut, icons }) {

@@ -31,7 +31,7 @@ test("usage counts each opened run once and never invents spend", () => {
   ];
   assert.deepEqual(sumUsage(records), { runs: 1, tokens: 300, cost: 0.3 });
   const html = usageSection({ metrics: { runs_total: 1200, patch_attempts_total: 3, by_terminal_status: { escalated: 2 }, publish_modes: { dry_run: 1 } }, records: [] });
-  for (const text of ["1,200", "Patch attempts", "Escalated", "Dry run", "Open a run to total"]) assert.ok(html.includes(text), `missing ${text}`);
+  for (const text of ["1,200", "Patch attempts", "Escalated", "Runs by publish mode", "Dry run", "Open a run to total"]) assert.ok(html.includes(text), `missing ${text}`);
   assert.ok(!html.includes("Demo values") && !html.includes("Estimated cost"));
 });
 

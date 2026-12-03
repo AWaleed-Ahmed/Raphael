@@ -1582,6 +1582,12 @@ svg {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+.usage-totals .usage-row dt {
+  color: var(--text);
+}
+.usage-totals .usage-row dd {
+  font-weight: 600;
+}
 .usage-note {
   margin: 9px 0 0;
   color: var(--muted);
