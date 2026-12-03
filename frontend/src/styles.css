@@ -39,6 +39,7 @@
   --red: var(--risk);
   --violet: var(--muted);
   --shadow: 0 24px 70px rgba(0, 0, 0, 0.35);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
 * {
   box-sizing: border-box;
@@ -87,6 +88,7 @@ svg {
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--line) transparent;
+  transition: width 200ms var(--ease-out), flex-basis 200ms var(--ease-out);
 }
 .sidebar > * {
   flex-shrink: 0;
@@ -217,42 +219,8 @@ svg {
 }
 .sidebar-footer {
   margin-top: auto;
+  padding-top: 18px;
 }
-.plan-card {
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 13px;
-  margin-bottom: 14px;
-}
-.plan-top {
-  display: flex;
-  justify-content: space-between;
-  color: var(--subtle);
-  font-size: 9px;
-  letter-spacing: 0.08em;
-}
-.plan-top span:first-child {
-  color: var(--accent);
-  font-weight: 700;
-}
-.plan-title {
-  font-size: 12px;
-  margin: 11px 0 9px;
-}
-.progress {
-  height: 4px;
-  border-radius: 4px;
-  background: var(--panel-2);
-  overflow: hidden;
-}
-.progress span {
-  display: block;
-  height: 100%;
-  background: var(--accent);
-  border-radius: 4px;
-}
-.text-button,
 .link-button {
   display: inline-flex;
   gap: 7px;
@@ -264,7 +232,6 @@ svg {
   font-size: 11px;
   margin-top: 12px;
 }
-.text-button svg,
 .link-button svg {
   width: 13px;
   height: 13px;
@@ -273,21 +240,41 @@ svg {
   display: flex;
   align-items: center;
   gap: 9px;
-  padding: 5px 8px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  border-radius: 8px;
+  padding: 6px 4px;
+  transition: background-color 150ms ease, transform 120ms var(--ease-out);
+}
+.user-row:hover,
+.user-row[aria-expanded="true"] {
+  background: var(--panel-2);
 }
 .user-avatar {
+  flex: 0 0 29px;
   background: var(--accent-bg);
   color: var(--accent);
   width: 29px;
   height: 29px;
 }
-.user-row strong {
+.user-text {
+  min-width: 0;
+}
+.user-text strong,
+.user-text span {
   display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.user-text strong {
   font-size: 11px;
   font-weight: 600;
 }
-.user-row span {
-  display: block;
+.user-text span {
   color: var(--subtle);
   font-size: 10px;
   margin-top: 2px;
@@ -364,9 +351,16 @@ svg {
 .topbar-avatar {
   width: 29px;
   height: 29px;
+  border: 0;
+  padding: 0;
   background: var(--accent-bg);
   color: var(--accent);
   font-size: 10px;
+  transition: transform 120ms var(--ease-out), box-shadow 150ms ease;
+}
+.topbar-avatar:hover,
+.topbar-avatar[aria-expanded="true"] {
+  box-shadow: 0 0 0 1px var(--accent-line);
 }
 .page-content {
   max-width: 1500px;
@@ -1326,6 +1320,332 @@ svg {
   .detail-footer {
     padding-left: 15px;
     padding-right: 15px;
+  }
+}
+/* Sidebar toggle, rail, tooltips and profile menu */
+/* The toggle shares the brand row, so the strapline wraps onto two lines. */
+.brand-text {
+  min-width: 0;
+  overflow: hidden;
+}
+.brand-text span {
+  line-height: 1.5;
+}
+.brand {
+  gap: 9px;
+  padding-right: 0;
+  padding-left: 6px;
+}
+.sidebar-toggle {
+  margin-left: auto;
+  flex: 0 0 auto;
+}
+.sidebar .ph-icon,
+.profile-menu .ph-icon {
+  fill: currentColor;
+  stroke: none;
+}
+.sidebar-toggle .ph-icon {
+  width: 19px;
+  height: 19px;
+}
+.nav-item,
+.sidebar-toggle {
+  transition: background-color 150ms ease, color 150ms ease, transform 120ms var(--ease-out);
+}
+.nav-item {
+  position: relative;
+  white-space: nowrap;
+}
+.nav-item:active,
+.user-row:active,
+.sidebar-toggle:active,
+.topbar-avatar:active,
+.profile-action:active {
+  transform: scale(0.97);
+}
+.nav-item:focus-visible,
+.user-row:focus-visible,
+.sidebar-toggle:focus-visible,
+.topbar-avatar:focus-visible,
+.profile-action:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.brand-text,
+.workspace-text,
+.user-text,
+.nav-item > span,
+.nav-item > em {
+  transition: opacity 160ms ease 60ms;
+}
+.workspace-text {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.workspace-avatar {
+  flex: 0 0 28px;
+}
+
+.nav-collapsed .sidebar {
+  width: 64px;
+  flex-basis: 64px;
+  padding-left: 11px;
+  padding-right: 11px;
+  scrollbar-width: none;
+}
+.nav-collapsed .brand {
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 0 18px;
+}
+.nav-collapsed .sidebar-toggle {
+  margin: 0;
+}
+.nav-collapsed .workspace-switcher {
+  justify-content: center;
+  padding: 6px 0;
+  margin: 0 0 18px;
+}
+/* Rail: text leaves the layout but stays readable to assistive tech. */
+.nav-collapsed .brand-text,
+.nav-collapsed .workspace-text,
+.nav-collapsed .user-text,
+.nav-collapsed .nav-item > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  opacity: 0;
+  transition: none;
+}
+.nav-collapsed .sidebar .chevron {
+  display: none;
+}
+.nav-collapsed .nav-label {
+  height: 0;
+  overflow: hidden;
+  padding: 0;
+  margin: 0;
+}
+.nav-collapsed .nav-label-lower {
+  height: 1px;
+  background: var(--line);
+  margin: 9px 6px;
+}
+.nav-collapsed .nav-item {
+  justify-content: center;
+  padding: 11px 0;
+}
+.nav-collapsed .nav-item > em {
+  position: absolute;
+  top: 1px;
+  right: 0;
+  max-width: 28px;
+  overflow: hidden;
+  font-size: 9px;
+  line-height: 1.3;
+  padding: 0 4px;
+}
+.nav-collapsed .user-row {
+  justify-content: center;
+  padding: 6px 0;
+}
+
+.nav-tip {
+  position: fixed;
+  z-index: 25;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 11px;
+  padding: 5px 9px;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-50%) scale(0.97);
+  transform-origin: left center;
+}
+.nav-tip.visible {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(-50%);
+  transition: opacity 125ms var(--ease-out), transform 125ms var(--ease-out);
+}
+.nav-tip.visible.instant {
+  transition: none;
+}
+
+.profile-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: min(268px, calc(100vw - 16px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  color: var(--text);
+  box-shadow: var(--shadow);
+  padding: 0;
+  opacity: 0;
+  transform: scale(0.96);
+  transition: opacity 130ms var(--ease-out), transform 130ms var(--ease-out), overlay 130ms allow-discrete, display 130ms allow-discrete;
+}
+.profile-menu:popover-open {
+  opacity: 1;
+  transform: none;
+  transition-duration: 170ms;
+}
+@starting-style {
+  .profile-menu:popover-open {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+.profile-menu:focus {
+  outline: none;
+}
+.profile-menu:focus-visible {
+  border-color: var(--accent-line);
+}
+.profile-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 12px 13px;
+  border-bottom: 1px solid var(--line);
+}
+.profile-head .user-avatar {
+  display: grid;
+  place-items: center;
+}
+.profile-usage {
+  padding: 11px 13px 12px;
+}
+.usage-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.profile-usage h3 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+.profile-usage h4 {
+  margin: 11px 0 0;
+  padding-top: 9px;
+  border-top: 1px solid var(--line);
+  color: var(--subtle);
+  font-size: 10px;
+  font-weight: 600;
+}
+.profile-usage dl {
+  margin: 6px 0 0;
+}
+.usage-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 11px;
+  line-height: 1.9;
+}
+.usage-row dt {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.usage-row dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.usage-note {
+  margin: 9px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.demo-chip {
+  border: 1px solid var(--accent-line);
+  background: var(--accent-bg);
+  color: var(--accent);
+  border-radius: 999px;
+  padding: 1px 7px;
+  font-size: 10px;
+}
+.profile-actions {
+  border-top: 1px solid var(--line);
+  padding: 5px;
+}
+.profile-action {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  border-radius: 7px;
+  padding: 8px;
+  font-size: 12px;
+  transition: background-color 150ms ease, transform 120ms var(--ease-out);
+}
+.profile-action:hover {
+  background: var(--panel-2);
+}
+.profile-action svg {
+  width: 15px;
+  height: 15px;
+  color: var(--muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar,
+  .brand-text,
+  .workspace-text,
+  .user-text,
+  .nav-item > span,
+  .nav-item > em {
+    transition: none;
+  }
+  .nav-tip,
+  .nav-tip.visible {
+    transform: translateY(-50%);
+  }
+  .profile-menu,
+  .profile-menu:popover-open {
+    transform: none;
+  }
+  @starting-style {
+    .profile-menu:popover-open {
+      transform: none;
+    }
+  }
+  .nav-item:active,
+  .user-row:active,
+  .sidebar-toggle:active,
+  .topbar-avatar:active,
+  .profile-action:active {
+    transform: none;
   }
 }
 /* Ignis is always shown with its own logo, never a generic icon. */

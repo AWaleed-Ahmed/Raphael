@@ -36,5 +36,6 @@ export function createDetailCache(fetchRun) {
     load,
     get: (key) => records.get(key),
     error: (key) => errors.get(key),
+    all: () => [...records.values()],
   };
 }
