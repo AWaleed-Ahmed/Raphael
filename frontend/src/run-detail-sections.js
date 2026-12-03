@@ -2,6 +2,7 @@
 // Every section returns "" when its fields are empty, so the panel never shows empty shells.
 
 const NODES = ["ingest", "evidence", "diagnose", "reproduce", "localize", "patch", "validate", "publish_or_escalate"];
+const IGNIS = `<img class="ignis-mark" src="/brands/ignis-logo-white.png" alt="" aria-hidden="true">`;
 const TERMINAL = ["success_draft_pr_ready", "success_fix_proposed", "escalated", "failed_closed", "cancelled"];
 
 function esc(value) {
@@ -43,8 +44,13 @@ function kv(rows) {
   return kept.length ? `<dl class="rd-kv">${kept.map(([key, value]) => `<div><dt>${esc(key)}</dt><dd>${value}</dd></div>`).join("")}</dl>` : "";
 }
 
-function section(title, subtitle, body) {
-  return { title, subtitle, body };
+function section(title, subtitle, body, mark = "") {
+  return { title, subtitle, body, mark };
+}
+
+// Ignis (the sandbox executor) is working on this run right now.
+function sandboxRunning(run) {
+  return run.status === "running" && ["reproduce", "validate"].includes(run.current_node);
 }
 
 function statusTone(status) {
@@ -61,11 +67,11 @@ function pipelineSection(run) {
   if (index < 0 && !run.attempt_count && !run.terminal_reason) return "";
   const budget = run.budget_snapshot || {};
   const steps = NODES.map((node, i) => {
-    const state = i < index || (terminal && i === index) ? "done" : i === index ? "current" : "todo";
+    const state = i < index ? "done" : i === index ? "current" : "todo";
     return `<li class="rd-step ${state}" title="${esc(label(node))}"><span></span>${esc(label(node === "publish_or_escalate" ? "deliver" : node))}</li>`;
   }).join("");
   const attempts = run.attempt_count ? `${run.attempt_count.diagnosis ?? 0}${budget.max_diagnosis_attempts ? ` / ${budget.max_diagnosis_attempts}` : ""} diagnosis · ${run.attempt_count.patch ?? 0}${budget.max_patch_attempts ? ` / ${budget.max_patch_attempts}` : ""} patch` : "";
-  return section("Pipeline progress", current && !terminal ? `Now in ${label(current)}` : "Where the run stopped", `${index >= 0 ? `<ol class="rd-steps">${steps}</ol>` : ""}${kv([["Attempts", esc(attempts)], ["Terminal reason", run.terminal_reason ? esc(label(run.terminal_reason)) : ""], ["Retry of", esc(run.parent_run_id || "")]])}`);
+  return section("Pipeline progress", current && !terminal ? `Now in ${label(current)}` : "Where the run stopped", `${index >= 0 ? `<ol class="rd-steps${terminal ? " ended" : ""}">${steps}</ol>` : ""}${kv([["Attempts", esc(attempts)], ["Terminal reason", run.terminal_reason ? esc(label(run.terminal_reason)) : ""], ["Retry of", esc(run.parent_run_id || "")]])}`);
 }
 
 function contextSection(run) {
@@ -199,7 +205,7 @@ function sandboxSection(run) {
   const obs = run.runtime_observation || {};
   if (!run.sandbox_mode && !run.sandbox_id && !has(repro)) return "";
   const modeText = { live: "Live sandbox", recorded_stub: "Recorded stub (offline fixtures)", skipped: "Skipped" }[run.sandbox_mode] || label(run.sandbox_mode);
-  const body = `<div class="rd-row">${run.sandbox_mode ? chip(modeText, statusTone(run.sandbox_mode)) : ""}${repro.reproduced != null ? chip(repro.reproduced ? "reproduced" : "not reproduced", repro.reproduced ? "good" : "warn") : ""}</div>${kv([
+  const body = `<div class="rd-row">${sandboxRunning(run) ? `<span class="rd-chip running">${IGNIS}Ignis running</span>` : ""}${run.sandbox_mode ? chip(modeText, statusTone(run.sandbox_mode)) : ""}${repro.reproduced != null ? chip(repro.reproduced ? "reproduced" : "not reproduced", repro.reproduced ? "good" : "warn") : ""}</div>${kv([
     ["Sandbox", run.sandbox_id ? `<code>${esc(run.sandbox_id)}</code>` : ""],
     ["Backend", esc(run.sandbox_backend || "")],
     ["Matched expected", repro.matched_expected == null ? "" : repro.matched_expected ? "yes" : "no"],
@@ -208,7 +214,7 @@ function sandboxSection(run) {
     ["Artifacts", esc((repro.artifact_ids || []).join(", "))],
     ["Observed", esc([obs.reason, obs.message].filter(Boolean).join(": "))],
   ])}`;
-  return section("Sandbox reproduction", "Ignis replay of the failure", body);
+  return section("Sandbox reproduction", "Ignis replay of the failure", body, IGNIS);
 }
 
 // Unified diff with per-line add/remove/hunk styling.
@@ -266,14 +272,14 @@ function validationSection(run) {
   const results = run.validation_results || [];
   if (!results.length) {
     if (!["running", "pending"].includes(run.status)) return "";
-    return section("Sandbox validation", "Counterfactual proof before delivery", `<div class="validation-pending"><span class="pulse"></span><div><strong>Validation in progress</strong><p>Waiting for sandbox evidence and repeatability checks.</p></div></div>`);
+    return section("Sandbox validation", "Counterfactual proof before delivery", `<div class="rd-ignis-run">${IGNIS}<div><strong>Validation in progress</strong><p>Waiting for Ignis sandbox evidence and repeatability checks.</p></div></div>`, IGNIS);
   }
   const body = results.map((v, i) => `<div class="rd-validation">
       <div class="rd-row">${chip(v.passed ? "passed" : "failed", v.passed ? "good" : "bad")}${v.full_validation ? chip("full validation", "good") : chip("partial validation", "warn")}${v.fail_closed ? chip("fail closed", "bad") : ""}<span class="rd-meta">#${i + 1}${v.sandbox_id ? ` · ${esc(v.sandbox_id)}` : ""}</span></div>
       ${v.before_signature_key || v.after_signature_key ? `<div class="rd-sigflip"><code>${esc(v.before_signature_key || "—")}</code><span>→</span><code>${esc(v.after_signature_key || "—")}</code></div>` : ""}
       ${(v.checks || []).length ? `<ul class="rd-checks">${v.checks.map((c) => `<li>${chip(c.status, statusTone(c.status))}<b>${esc(c.name)}</b>${c.mandatory ? `<span class="rd-meta">mandatory</span>` : ""}${c.message ? `<p>${esc(c.message)}</p>` : ""}</li>`).join("")}</ul>` : ""}
     </div>`).join("");
-  return section("Sandbox validation", "Counterfactual proof before delivery", `<div class="rd-stack">${body}</div>`);
+  return section("Sandbox validation", "Counterfactual proof in the Ignis sandbox", `<div class="rd-stack">${body}</div>`, IGNIS);
 }
 
 function publishSection(run) {
@@ -370,5 +376,5 @@ export function renderRunSections(run, extra = {}) {
     errorsSection(run),
     auditSection(run),
   ].filter(Boolean);
-  return sections.map((s, i) => typeof s === "string" ? s : `<div class="detail-section rd-section"><div class="detail-section-title"><span class="number-badge">${String(i + 1).padStart(2, "0")}</span><div><h3>${esc(s.title)}</h3><p>${esc(s.subtitle)}</p></div></div>${s.body}</div>`).join("");
+  return sections.map((s) => typeof s === "string" ? s : `<section class="detail-section rd-section"><div class="detail-section-title">${s.mark}<div><h3>${esc(s.title)}</h3><p>${esc(s.subtitle)}</p></div></div>${s.body}</section>`).join("");
 }
