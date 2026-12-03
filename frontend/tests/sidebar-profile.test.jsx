@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { loadCollapsed, saveCollapsed } from "../src/sidebar.js";
-import { demoMetrics, profileMenuMarkup, usageSection } from "../src/profile-menu.js";
+import { demoMetrics, profileHeadMarkup, profileMenuMarkup, usageSection } from "../src/profile-menu.js";
 
 function memoryStorage() {
   const values = new Map();
@@ -39,4 +39,11 @@ test("profile menu lists its actions and log out posts only with a session", () 
   for (const text of ["Profile", "Usage", "Personalization", "Settings", "Help", "Log out"]) assert.ok(proxied.includes(`<span>${text}</span>`), `missing ${text}`);
   assert.ok(proxied.includes('method="post" action="/auth/logout/"'));
   assert.ok(!profileMenuMarkup({ ...options, signOut: false }).includes("<form"));
+});
+
+test("profile head shows the session end only when it is known", () => {
+  const user = { initials: "OC", name: "octo-cat", role: "Operator" };
+  assert.ok(!profileHeadMarkup(user).includes("Session until"));
+  assert.ok(profileHeadMarkup({ ...user, session: "Session until Dec 10" }).includes("<span title=\"Session until Dec 10\">Session until Dec 10</span>"));
+  assert.ok(profileHeadMarkup({ ...user, name: "<b>x</b>" }).includes("&lt;b&gt;x&lt;/b&gt;"));
 });

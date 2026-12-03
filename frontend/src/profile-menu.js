@@ -23,9 +23,15 @@ const action = (icon, text, attributes = "", type = "button") => `<button type="
 
 // Profile, Personalization and Help have no pages yet. Log out only works with
 // the proxy's session cookie, so without one it is a plain button.
+// The session line appears only when the console knows when the session ends.
+export function profileHeadMarkup(user) {
+  const session = user.session ? `<span title="${esc(user.session)}">${esc(user.session)}</span>` : "";
+  return `<div class="profile-head"><div class="user-avatar" aria-hidden="true">${esc(user.initials)}</div><div class="user-text"><strong title="${esc(user.name)}">${esc(user.name)}</strong><span title="${esc(user.role)}">${esc(user.role)}</span>${session}</div></div>`;
+}
+
 export function profileMenuMarkup({ user, signOut, icons }) {
   const logOut = signOut ? `<form method="post" action="/auth/logout/">${action(icons.logOut, "Log out", "", "submit")}</form>` : action(icons.logOut, "Log out");
-  return `<div class="profile-head"><div class="user-avatar" aria-hidden="true">${esc(user.initials)}</div><div class="user-text"><strong title="${esc(user.name)}">${esc(user.name)}</strong><span title="${esc(user.role)}">${esc(user.role)}</span></div></div>
+  return `${profileHeadMarkup(user)}
     <div class="profile-actions">${action(icons.profile, "Profile")}${action(icons.usage, "Usage", 'data-profile-usage aria-expanded="false" aria-controls="profile-usage"')}<div class="profile-usage" id="profile-usage" data-usage hidden></div>${action(icons.personalize, "Personalization")}${action(icons.settings, "Settings", "data-profile-settings")}</div>
     <div class="profile-actions">${action(icons.help, "Help")}${logOut}</div>`;
 }
@@ -120,5 +126,11 @@ export function createProfileMenu({ user, signOut, icons, usage, onOpen, onSetti
   window.addEventListener("resize", () => { if (isOpen()) { if (anchor()?.offsetParent) place(); else menu.hidePopover(); } });
   document.addEventListener("scroll", (event) => { if (isOpen() && event.target !== menu) place(); }, true);
 
-  return { refresh, sync };
+  // /v1/me answers after the menu exists; swap the head in place.
+  function setUser(next) {
+    menu.querySelector(".profile-head").outerHTML = profileHeadMarkup(next);
+    if (isOpen()) place();
+  }
+
+  return { refresh, sync, setUser };
 }
