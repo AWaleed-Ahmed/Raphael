@@ -191,7 +191,6 @@ svg {
 .nav-item.active {
   background: var(--panel-2);
   color: var(--text);
-  box-shadow: inset 2px 0 var(--blue);
 }
 .nav-item svg {
   width: 16px;
@@ -662,9 +661,6 @@ svg {
 .run-row:hover,
 .run-row.selected {
   background: var(--panel-2);
-}
-.run-row.selected {
-  box-shadow: inset 2px 0 var(--accent);
 }
 .repo-avatar {
   display: grid;
