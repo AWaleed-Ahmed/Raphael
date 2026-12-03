@@ -1,4 +1,4 @@
-// Profile popover: usage figures, Settings and Sign out. It lives on <body>, so
+// Profile popover: account actions, with usage figures behind Usage. It lives on <body>, so
 // it survives the console re-rendering its shell underneath it.
 const POPOVER_ID = "profile-menu";
 const GAP = 8;
@@ -13,17 +13,21 @@ export function demoMetrics(runs, records) {
 
 const row = (name, value) => `<div class="usage-row"><dt title="${name}">${name}</dt><dd>${value}</dd></div>`;
 
-export function usageSection({ demo = false, metrics = null, error = "" }) {
-  const head = `<div class="usage-head"><h3>Usage</h3>${demo ? `<span class="demo-chip" title="Demo values">Demo</span>` : ""}</div>`;
-  if (!metrics) return `${head}<p class="usage-note">${error ? "Usage is unavailable. Reopen to retry." : "Loading usage…"}</p>`;
+export function usageSection({ metrics = null, error = "" }) {
+  if (!metrics) return `<p class="usage-note">${error ? "Usage is unavailable. Reopen to retry." : "Loading usage…"}</p>`;
   const stale = error ? `<p class="usage-note">Could not refresh.</p>` : "";
-  return `${head}<dl>${row("Runs", count(metrics.runs_total))}${row("Patch attempts", count(metrics.patch_attempts_total))}</dl>${stale}`;
+  return `<dl>${row("Runs", count(metrics.runs_total))}${row("Patch attempts", count(metrics.patch_attempts_total))}</dl>${stale}`;
 }
 
+const action = (icon, text, attributes = "", type = "button") => `<button type="${type}" class="profile-action" ${attributes}>${icon}<span>${text}</span></button>`;
+
+// Profile, Personalization and Help have no pages yet. Log out only works with
+// the proxy's session cookie, so without one it is a plain button.
 export function profileMenuMarkup({ user, signOut, icons }) {
+  const logOut = signOut ? `<form method="post" action="/auth/logout/">${action(icons.logOut, "Log out", "", "submit")}</form>` : action(icons.logOut, "Log out");
   return `<div class="profile-head"><div class="user-avatar" aria-hidden="true">${esc(user.initials)}</div><div class="user-text"><strong title="${esc(user.name)}">${esc(user.name)}</strong><span title="${esc(user.role)}">${esc(user.role)}</span></div></div>
-    <div class="profile-usage" data-usage></div>
-    <div class="profile-actions"><button type="button" class="profile-action" data-profile-settings>${icons.settings}<span>Settings</span></button>${signOut ? `<form method="post" action="/auth/logout/"><button type="submit" class="profile-action">${icons.signOut}<span>Sign out</span></button></form>` : ""}</div>`;
+    <div class="profile-actions">${action(icons.profile, "Profile")}${action(icons.usage, "Usage", 'data-profile-usage aria-expanded="false" aria-controls="profile-usage"')}<div class="profile-usage" id="profile-usage" data-usage hidden></div>${action(icons.personalize, "Personalization")}${action(icons.settings, "Settings", "data-profile-settings")}</div>
+    <div class="profile-actions">${action(icons.help, "Help")}${logOut}</div>`;
 }
 
 // Triggers carry popovertarget, so the browser handles toggle, outside click and Escape.
@@ -79,6 +83,12 @@ export function createProfileMenu({ user, signOut, icons, usage, onOpen, onSetti
     place();
   }
 
+  function showUsage(show) {
+    menu.querySelector("[data-usage]").hidden = !show;
+    menu.querySelector("[data-profile-usage]").setAttribute("aria-expanded", String(show));
+    if (isOpen()) place();
+  }
+
   // The shell was rebuilt: point the new trigger buttons at the current state.
   function sync() {
     for (const trigger of triggers()) trigger.setAttribute("aria-expanded", String(isOpen() && trigger.id === anchorId));
@@ -95,6 +105,7 @@ export function createProfileMenu({ user, signOut, icons, usage, onOpen, onSetti
   menu.addEventListener("toggle", (event) => {
     if (event.newState === "open") {
       sync();
+      showUsage(false);
       menu.scrollTop = 0;
       menu.focus({ preventScroll: true });
       onOpen();
@@ -105,6 +116,7 @@ export function createProfileMenu({ user, signOut, icons, usage, onOpen, onSetti
   });
   // Cleared after hidePopover, whose beforetoggle runs first: focus then stays on Settings.
   menu.querySelector("[data-profile-settings]").addEventListener("click", () => { menu.hidePopover(); focusWasInside = false; onSettings(); });
+  menu.querySelector("[data-profile-usage]").addEventListener("click", () => showUsage(menu.querySelector("[data-usage]").hidden));
   window.addEventListener("resize", () => { if (isOpen()) { if (anchor()?.offsetParent) place(); else menu.hidePopover(); } });
   document.addEventListener("scroll", (event) => { if (isOpen() && event.target !== menu) place(); }, true);
 

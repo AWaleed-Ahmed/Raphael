@@ -1335,11 +1335,6 @@ svg {
   flex: 0 0 auto;
   border-radius: 11px;
 }
-.sidebar .ph-icon,
-.profile-menu .ph-icon {
-  fill: currentColor;
-  stroke: none;
-}
 .sidebar-toggle svg {
   width: 19px;
   height: 19px;
@@ -1563,28 +1558,18 @@ svg {
 .profile-head .user-text span {
   font-size: 12px;
 }
+/* Figures revealed under the Usage button, aligned with the button labels. */
 .profile-usage {
-  padding: 13px 14px;
-}
-.usage-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.profile-usage h3 {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
+  padding: 0 9px 6px 36px;
 }
 .profile-usage dl {
-  margin: 8px 0 0;
+  margin: 0;
 }
 .usage-row {
   display: flex;
   justify-content: space-between;
   gap: 10px;
-  font-size: 14px;
+  font-size: 13px;
   line-height: 1.9;
 }
 .usage-row dt {
@@ -1606,20 +1591,11 @@ svg {
   font-size: 13px;
   line-height: 1.45;
 }
-.demo-chip {
-  border: 1px solid var(--accent-line);
-  background: var(--accent-bg);
-  color: var(--accent);
-  border-radius: 999px;
-  padding: 1px 8px;
-  font-size: 11px;
-}
 .profile-actions {
-  position: sticky;
-  bottom: 0;
-  background: var(--panel);
-  border-top: 1px solid var(--line);
   padding: 5px;
+}
+.profile-actions + .profile-actions {
+  border-top: 1px solid var(--line);
 }
 .profile-action {
   display: flex;

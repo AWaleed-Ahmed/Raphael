@@ -11,7 +11,7 @@ for (const [pkg, file, name] of [
   fs.copyFileSync(`node_modules/${pkg}/files/${file}`, `${publicDir}/fonts/${name}.woff2`);
   fs.copyFileSync(`node_modules/${pkg}/LICENSE`, `${publicDir}/licenses/${name}.txt`);
 }
-const names = ['arrow-up-right','arrow-right','arrow-down','arrows-left-right','arrow-counter-clockwise','pause','play','check','warning','plus','minus','list','shield-check','git-pull-request','stack','cube','crosshair','file-code','magnifying-glass','fingerprint','arrow-elbow-down-right','arrow-up','sign-out'];
+const names = ['arrow-up-right','arrow-right','arrow-down','arrows-left-right','arrow-counter-clockwise','pause','play','check','warning','plus','minus','list','shield-check','git-pull-request','stack','cube','crosshair','file-code','magnifying-glass','fingerprint','arrow-elbow-down-right','arrow-up'];
 const symbols = names.map(name => {
   const svg = fs.readFileSync(`node_modules/@phosphor-icons/core/assets/light/${name}-light.svg`, 'utf8');
   return `<symbol id="${name}" viewBox="0 0 256 256">${svg.replace(/^<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '')}</symbol>`;

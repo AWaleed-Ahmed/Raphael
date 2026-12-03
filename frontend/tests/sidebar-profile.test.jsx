@@ -23,19 +23,20 @@ test("sidebar collapse state survives blocked storage", () => {
   assert.doesNotThrow(() => saveCollapsed(true, blocked));
 });
 
-test("usage shows only runs and patch attempts, with demo, loading and error states", () => {
+test("usage shows only runs and patch attempts, with loading and error states", () => {
   const metrics = demoMetrics([{}, {}], [{ attempt_count: { patch: 2 } }, {}]);
   assert.deepEqual(metrics, { runs_total: 2, patch_attempts_total: 2 });
   const html = usageSection({ metrics: { runs_total: 1200, patch_attempts_total: 3, by_terminal_status: { escalated: 2 } } });
   assert.ok(html.includes("1,200") && html.includes("Patch attempts"));
-  assert.ok(!html.includes("Escalated") && !html.includes("Demo"));
-  assert.ok(usageSection({ demo: true, metrics }).includes("Demo values"));
+  assert.ok(!html.includes("Escalated"));
   assert.ok(usageSection({}).includes("Loading usage"));
   assert.ok(usageSection({ error: "boom" }).includes("unavailable"));
 });
 
-test("sign out posts to the logout route and is absent without a session", () => {
-  const options = { user: { initials: "AW", name: "Alex Waleed", role: "Administrator" }, icons: { settings: "", signOut: "" } };
-  assert.ok(profileMenuMarkup({ ...options, signOut: true }).includes('method="post" action="/auth/logout/"'));
-  assert.ok(!profileMenuMarkup({ ...options, signOut: false }).includes("Sign out"));
+test("profile menu lists its actions and log out posts only with a session", () => {
+  const options = { user: { initials: "AW", name: "Alex Waleed", role: "Administrator" }, icons: {} };
+  const proxied = profileMenuMarkup({ ...options, signOut: true });
+  for (const text of ["Profile", "Usage", "Personalization", "Settings", "Help", "Log out"]) assert.ok(proxied.includes(`<span>${text}</span>`), `missing ${text}`);
+  assert.ok(proxied.includes('method="post" action="/auth/logout/"'));
+  assert.ok(!profileMenuMarkup({ ...options, signOut: false }).includes("<form"));
 });
