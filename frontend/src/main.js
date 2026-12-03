@@ -247,6 +247,7 @@ function phosphor(name) {
 
 function icon(name) {
   const paths = {
+    sidebar: '<rect x="3" y="4" width="18" height="16" rx="5"/><path d="M9.5 4v16"/>',
     grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
     activity: '<polyline points="3 12 7 12 10 4 14 20 17 12 21 12"/>',
     layers: '<path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 16 9 5 9-5"/>',
@@ -325,7 +326,7 @@ function render() {
   document.querySelector("#app").innerHTML = `
     <div class="app-shell ${state.sidebarCollapsed ? "nav-collapsed" : ""}">
       <aside class="sidebar" id="sidebar">
-        <div class="brand"><div class="brand-mark">R</div><div class="brand-text"><strong>raphael</strong><span>deployment intelligence</span></div><button type="button" class="icon-button sidebar-toggle" id="sidebar-toggle" aria-label="Toggle sidebar" aria-controls="sidebar" aria-expanded="${!state.sidebarCollapsed}" data-tip="${toggleTip()}" data-tip-always>${phosphor("sidebar-simple")}</button></div>
+        <div class="brand"><img class="brand-mark" src="/brands/raphael-white.svg" alt="" aria-hidden="true"><div class="brand-text"><strong>raphael</strong><span>deployment intelligence</span></div><button type="button" class="icon-button sidebar-toggle" id="sidebar-toggle" aria-label="Toggle sidebar" aria-controls="sidebar" aria-expanded="${!state.sidebarCollapsed}" data-tip="${toggleTip()}" data-tip-always>${icon("sidebar")}</button></div>
         <div class="workspace-switcher" data-tip="Acme Platform"><div class="workspace-avatar">A</div><div class="workspace-text"><small>Workspace</small><strong>Acme Platform</strong></div><span class="chevron">⌄</span></div>
         <nav class="nav"><div class="nav-label">Workspace</div>${navItem("Overview", "grid", true)}${navItem("Incidents", "activity", false, `${m.attention}`)}${navItem("Deployments", "layers")}${navItem("Integrations", "plug")}</nav>
         <div class="sidebar-footer"><button type="button" class="user-row" id="profile-trigger-side" popovertarget="profile-menu" aria-haspopup="dialog" aria-expanded="false" aria-label="Profile: ${esc(USER.name)}" data-tip="${esc(USER.name)}"><span class="user-avatar" aria-hidden="true">${esc(USER.initials)}</span><span class="user-text"><strong>${esc(USER.name)}</strong><span>${esc(USER.role)}</span></span><span class="chevron" aria-hidden="true">⌄</span></button></div>

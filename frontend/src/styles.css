@@ -40,6 +40,7 @@
   --violet: var(--muted);
   --shadow: 0 24px 70px rgba(0, 0, 0, 0.35);
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1); /* slight overshoot */
 }
 * {
   box-sizing: border-box;
@@ -100,16 +101,9 @@ svg {
   padding: 0 10px 28px;
 }
 .brand-mark {
-  width: 31px;
-  height: 31px;
-  display: grid;
-  place-items: center;
-  background: var(--accent);
-  color: var(--on-primary);
-  border-radius: 9px;
-  font-size: 18px;
-  font-weight: 700;
-  box-shadow: none;
+  width: 34px;
+  height: 23px;
+  object-fit: contain;
 }
 .brand strong {
   display: block;
@@ -1329,10 +1323,7 @@ svg {
   line-height: 1.5;
 }
 .brand-mark {
-  flex: 0 0 31px;
-}
-.nav-collapsed .brand-mark {
-  flex-basis: auto;
+  flex: 0 0 34px;
 }
 .brand {
   gap: 9px;
@@ -1342,13 +1333,14 @@ svg {
 .sidebar-toggle {
   margin-left: auto;
   flex: 0 0 auto;
+  border-radius: 11px;
 }
 .sidebar .ph-icon,
 .profile-menu .ph-icon {
   fill: currentColor;
   stroke: none;
 }
-.sidebar-toggle .ph-icon {
+.sidebar-toggle svg {
   width: 19px;
   height: 19px;
 }
@@ -1399,13 +1391,44 @@ svg {
   padding-right: 11px;
   scrollbar-width: none;
 }
+/* Rail: the logo and the expand button share one spot; hover or focus swaps them. */
 .nav-collapsed .brand {
-  flex-direction: column;
-  gap: 10px;
-  padding: 0 0 18px;
+  position: relative;
+  justify-content: center;
+  height: 38px;
+  padding: 0;
+  margin-bottom: 18px;
+}
+.nav-collapsed .brand-mark {
+  flex-basis: auto;
 }
 .nav-collapsed .sidebar-toggle {
-  margin: 0;
+  position: absolute;
+  inset: 0;
+  margin: 0 auto;
+  width: 38px;
+  height: 38px;
+  background: var(--panel-2);
+  color: var(--text);
+  opacity: 0;
+  transform: scale(0.8);
+}
+.nav-collapsed .brand-mark,
+.nav-collapsed .sidebar-toggle {
+  transition: opacity 140ms ease, transform 320ms var(--ease-spring);
+}
+.nav-collapsed .brand:hover .sidebar-toggle,
+.nav-collapsed .sidebar-toggle:focus-visible {
+  opacity: 1;
+  transform: none;
+}
+.nav-collapsed .brand:hover .brand-mark,
+.nav-collapsed .brand:has(:focus-visible) .brand-mark {
+  opacity: 0;
+  transform: scale(0.8);
+}
+.nav-collapsed .brand:hover .sidebar-toggle:active {
+  transform: scale(0.92);
 }
 .nav-collapsed .workspace-switcher {
   justify-content: center;
@@ -1637,6 +1660,11 @@ svg {
   .nav-tip,
   .nav-tip.visible {
     transform: translateY(-50%);
+  }
+  .nav-collapsed .brand .brand-mark,
+  .nav-collapsed .brand .sidebar-toggle {
+    transform: none;
+    transition: opacity 140ms ease;
   }
   .profile-menu,
   .profile-menu:popover-open {
