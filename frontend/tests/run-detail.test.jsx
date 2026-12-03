@@ -32,3 +32,26 @@ test("run detail cache records failures and retries on the next load", async () 
   assert.equal(cache.status("run-b"), "ready");
   assert.equal(cache.error("run-b"), undefined);
 });
+
+test("run detail sections render contract fields and skip empty ones", async () => {
+  const { renderRunSections, diffView } = await import("../src/run-detail-sections.js");
+  const record = JSON.parse((await import("node:fs")).readFileSync(new URL("../../docs/evidence/model-graph-65/compiled-run.json", import.meta.url), "utf8"));
+  const html = renderRunSections(record);
+  for (const text of ["Pipeline progress", "Evidence collected", "Diagnosis", "threshold 70%", "Localization", "Sandbox reproduction", "Recorded stub", "Patch proposals", "Policy decisions", "Sandbox validation", "Dry run: nothing was published", "Budget &amp; cost", "Audit timeline"]) {
+    assert.ok(html.includes(text), `missing ${text}`);
+  }
+  // Empty errors and no escalation report: no empty shells.
+  assert.ok(!html.includes("Escalation report"));
+  assert.ok(!html.includes(">Errors<"));
+
+  const live = renderRunSections({ status: "escalated", publish: { mode: "live", ok: true, delivery: "draft_pr", draft: true, pull_request_url: "https://github.com/o/r/pull/7", pull_request_number: 7 }, escalation_report: { reason_code: "low_confidence", recommended_next_checks: ["<b>check</b>"] } });
+  assert.ok(live.includes("Open PR #7"));
+  assert.ok(!live.includes("Dry run"));
+  assert.ok(live.indexOf("Escalation report") < live.indexOf("Delivery"));
+  assert.ok(live.includes("&lt;b&gt;check&lt;/b&gt;"));
+
+  const diff = diffView("@@ -1 +1 @@\n-old\n+new");
+  assert.ok(diff.includes('<span class="del">-old</span>') && diff.includes('<span class="add">+new</span>') && diff.includes('class="hunk"'));
+  assert.equal(renderRunSections({ status: "cancelled" }), "");
+  assert.ok(renderRunSections({ status: "pending" }).includes("Validation in progress"));
+});
