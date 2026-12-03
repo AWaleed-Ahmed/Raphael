@@ -297,7 +297,7 @@ function publishSection(run) {
   const banner = dry
     ? `<div class="rd-banner warn"><strong>Dry run: nothing was published to GitHub</strong><p>${esc(pub.message || "The PR was prepared but no GitHub mutation happened.")}</p></div>`
     : `<div class="rd-banner ${pub.ok === false ? "bad" : "good"}"><strong>${pub.ok === false ? "Publish failed" : isIssue ? "Fix snippet posted" : pub.draft ? "Draft PR opened" : "Pull request opened"}</strong>${pub.message ? `<p>${esc(pub.message)}</p>` : ""}</div>`;
-  const body = `${banner}<div class="rd-row">${chip(dry ? "dry run" : "live", dry ? "warn" : "good")}${pub.delivery ? chip(label(pub.delivery)) : ""}${pub.idempotent_replay ? chip("idempotent replay") : ""}${target}</div>${kv([
+  const body = `${banner}<div class="rd-row">${chip(dry ? "dry run" : "live", dry ? "warn" : "good")}${pub.delivery ? chip(pub.delivery === "draft_pr" ? "Draft PR" : label(pub.delivery)) : ""}${pub.idempotent_replay ? chip("idempotent replay") : ""}${target}</div>${kv([
     ["Title", esc(pub.title || "")],
     ["Branch", pub.branch ? `<code>${esc(pub.branch)}</code>${pub.base_branch ? ` → <code>${esc(pub.base_branch)}</code>` : ""}` : ""],
     ["Files", esc((pub.committed_files || []).join(", "))],
@@ -311,9 +311,9 @@ function publishSection(run) {
 function escalationSection(run) {
   const report = run.escalation_report || {};
   if (!has(report)) return "";
-  const body = `<div class="rd-banner warn"><strong>${esc(label(report.reason_code || "escalated"))}</strong>${report.summary ? `<p>${esc(report.summary)}</p>` : ""}</div>${kv([
-    ["What happened", esc(report.what_happened || "")],
-    ["Why no fix", esc(report.why_no_fix || "")],
+  const body = `<div class="rd-banner warn"><strong>${esc(label(report.reason_code || "escalated"))}</strong>${report.summary ? `<p>${esc(report.summary)}</p>` : ""}</div>${report.what_happened ? `<h4 class="rd-sub">What happened</h4><p>${esc(report.what_happened)}</p>` : ""}
+  ${report.why_no_fix ? `<h4 class="rd-sub">Why no fix</h4><p>${esc(report.why_no_fix)}</p>` : ""}
+  ${kv([
     ["Escalated", report.escalated_at ? when(report.escalated_at) : ""],
     ["Evidence", esc((report.evidence_ids || []).join(", "))],
   ])}
@@ -349,7 +349,7 @@ function errorsSection(run) {
 function auditSection(run) {
   const events = run.audit_events || [];
   if (!events.length) return "";
-  const row = (e) => `<li><span class="rd-meta">${when(e.at)}</span><b>${esc(label(e.node || e.stage))}</b> ${esc(e.event || "")}${e.detail ? `<p>${esc(e.detail)}</p>` : ""}</li>`;
+  const row = (e) => `<li><span class="rd-meta">${when(e.at)}</span><div><b>${esc(label(e.node || e.stage))}</b> ${esc(label(e.event || ""))}${e.detail ? `<p>${esc(e.detail)}</p>` : ""}</div></li>`;
   const recent = events.slice(-8);
   const older = events.slice(0, -8);
   return section("Audit timeline", `${events.length} event${events.length === 1 ? "" : "s"}`, `${older.length ? `<details class="rd-more"><summary>${older.length} earlier events</summary><ol class="rd-timeline">${older.map(row).join("")}</ol></details>` : ""}<ol class="rd-timeline">${recent.map(row).join("")}</ol>`);
