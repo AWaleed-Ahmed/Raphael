@@ -1,4 +1,4 @@
-﻿import { BrandMark, Icon } from "../../../../components/Brand";
+﻿import { BrandMark, Icon, IgnisMark } from "../../../../components/Brand";
 import styles from "./DeploymentStage.module.css";
 import { useId } from "react";
 
@@ -46,7 +46,7 @@ function Node({ id, icon, label, title, children, light = false }) {
   return (
     <div data-execution-node={id} className={`${styles.node} ${light ? styles.paper : ""}`}>
       <span className={styles.wash} data-execution-wash aria-hidden="true" />
-      <div className={styles.nodeLabel}><span className={styles.nodeIcon}>{icon ? <Icon name={icon} /> : <BrandMark />}</span><span>{label}</span></div>
+      <div className={styles.nodeLabel}><span className={styles.nodeIcon}>{icon === "ignis" ? <IgnisMark /> : icon ? <Icon name={icon} /> : <BrandMark />}</span><span>{label}</span></div>
       <h3>{title}</h3>
       {children}
       <ExecutionGraphic kind={id} />
@@ -140,7 +140,7 @@ export default function DeploymentStage() {
               </div>
               <div className={styles.step} data-execution-stage="sandbox">
                 <StageOutline id="sandbox" />
-                <Node id="sandbox" icon="cube" label="Ignis sandbox" title="Execute in Ignis"><p>Baseline and patched runs share an isolated fixture.</p></Node>
+                <Node id="sandbox" icon="ignis" label="Ignis sandbox" title="Execute in Ignis"><p>Baseline and patched runs share an isolated fixture.</p></Node>
                 <div data-execution-node="sandbox-detail" className={styles.detail}>
                   <DetailHeading>Isolated patch</DetailHeading>
                   <span className={styles.detailLabel}>deploy/deployment.yaml</span>
