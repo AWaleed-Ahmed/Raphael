@@ -9,6 +9,8 @@ export function createDetailCache(fetchRun) {
   const records = new Map();
   const pending = new Map();
   const errors = new Map();
+  // Bumped by clear(): a fetch that started before a tenant switch must not land after it.
+  let generation = 0;
 
   function status(key) {
     if (records.has(key)) return "ready";
@@ -22,11 +24,13 @@ export function createDetailCache(fetchRun) {
     if (records.has(key)) return Promise.resolve(records.get(key));
     if (pending.has(key)) return pending.get(key);
     errors.delete(key);
+    const started = generation;
+    const current = () => started === generation;
     const promise = Promise.resolve()
       .then(() => fetchRun(runId))
-      .then((record) => { records.set(key, record); return record; })
-      .catch((error) => { errors.set(key, error); return null; })
-      .finally(() => pending.delete(key));
+      .then((record) => { if (!current()) return null; records.set(key, record); return record; })
+      .catch((error) => { if (current()) errors.set(key, error); return null; })
+      .finally(() => { if (pending.get(key) === promise) pending.delete(key); });
     pending.set(key, promise);
     return promise;
   }
@@ -36,5 +40,6 @@ export function createDetailCache(fetchRun) {
     load,
     get: (key) => records.get(key),
     error: (key) => errors.get(key),
+    clear() { generation += 1; records.clear(); pending.clear(); errors.clear(); },
   };
 }

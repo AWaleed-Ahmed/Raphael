@@ -55,3 +55,19 @@ test("run detail sections render contract fields and skip empty ones", async () 
   assert.equal(renderRunSections({ status: "cancelled" }), "");
   assert.ok(renderRunSections({ status: "pending" }).includes("Validation in progress"));
 });
+
+test("run detail cache clear drops records and ignores fetches still in flight", async () => {
+  const waiting = new Map();
+  const cache = createDetailCache((runId) => (runId === "run-late" ? new Promise((resolve) => waiting.set(runId, resolve)) : { run_id: runId }));
+  await cache.load("run-ready");
+  assert.equal(cache.status("run-ready"), "ready");
+  const inFlight = cache.load("run-late");
+  await new Promise((resolve) => setTimeout(resolve));
+  cache.clear();
+  assert.equal(cache.status("run-ready"), "idle");
+  assert.equal(cache.status("run-late"), "idle");
+  waiting.get("run-late")({ run_id: "run-late" });
+  assert.equal(await inFlight, null);
+  assert.equal(cache.status("run-late"), "idle");
+  assert.equal(cache.get("run-late"), undefined);
+});
