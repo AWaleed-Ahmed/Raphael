@@ -46,6 +46,7 @@ no token ever reaches the browser bundle. See
 |---|---|---|
 | `RAPHAEL_CORE_URL` | Vercel env (server only) | Public base URL of raphael-core, for example `https://core.example.com` |
 | `VITE_RAPHAEL_API_URL` | Vercel env (build time) | `/api/core` |
+| `VITE_RAPHAEL_GITHUB_APP_SLUG` | Vercel env (build time) | GitHub App slug, for the console's install link when a signed-in user has no installation |
 | GitHub App callback URL | GitHub App settings | `https://<your-site>/auth/callback/`. The trailing slash is required (`trailingSlash: true`). |
 | `RAPHAEL_GITHUB_OAUTH_REDIRECT_URI` | raphael-core env | The same callback URL |
 
