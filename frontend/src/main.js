@@ -368,9 +368,9 @@ function toggleSidebar(button) {
 function usageData() {
   if (state.demoMode) {
     const records = state.runs.map((run) => mockDetails[run.run_id]).filter(Boolean);
-    return { demo: true, metrics: demoMetrics(state.runs, records), records };
+    return { demo: true, metrics: demoMetrics(state.runs, records) };
   }
-  return { metrics: state.metrics, error: state.metricsError, records: detailCache.all() };
+  return { metrics: state.metrics, error: state.metricsError };
 }
 
 async function loadMetrics() {

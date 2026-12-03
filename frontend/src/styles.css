@@ -1510,7 +1510,7 @@ svg {
   position: fixed;
   inset: auto;
   margin: 0;
-  width: min(268px, calc(100vw - 16px));
+  width: min(230px, calc(100vw - 16px));
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
@@ -1545,16 +1545,26 @@ svg {
 .profile-head {
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 12px 13px;
+  gap: 10px;
+  padding: 13px 14px;
   border-bottom: 1px solid var(--line);
+}
+/* Opened from the user row, which already shows who you are. */
+.profile-menu.over-row .profile-head {
+  display: none;
 }
 .profile-head .user-avatar {
   display: grid;
   place-items: center;
 }
+.profile-head .user-text strong {
+  font-size: 14px;
+}
+.profile-head .user-text span {
+  font-size: 12px;
+}
 .profile-usage {
-  padding: 11px 13px 12px;
+  padding: 13px 14px;
 }
 .usage-head {
   display: flex;
@@ -1564,25 +1574,17 @@ svg {
 }
 .profile-usage h3 {
   margin: 0;
-  font-size: 12px;
-  font-weight: 600;
-}
-.profile-usage h4 {
-  margin: 11px 0 0;
-  padding-top: 9px;
-  border-top: 1px solid var(--line);
-  color: var(--subtle);
-  font-size: 10px;
+  font-size: 14px;
   font-weight: 600;
 }
 .profile-usage dl {
-  margin: 6px 0 0;
+  margin: 8px 0 0;
 }
 .usage-row {
   display: flex;
   justify-content: space-between;
-  gap: 12px;
-  font-size: 11px;
+  gap: 10px;
+  font-size: 14px;
   line-height: 1.9;
 }
 .usage-row dt {
@@ -1594,29 +1596,23 @@ svg {
 }
 .usage-row dd {
   margin: 0;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.usage-totals .usage-row dt {
-  color: var(--text);
-}
-.usage-totals .usage-row dd {
-  font-weight: 600;
-}
 .usage-note {
-  margin: 9px 0 0;
+  margin: 8px 0 0;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.45;
-  overflow-wrap: anywhere;
 }
 .demo-chip {
   border: 1px solid var(--accent-line);
   background: var(--accent-bg);
   color: var(--accent);
   border-radius: 999px;
-  padding: 1px 7px;
-  font-size: 10px;
+  padding: 1px 8px;
+  font-size: 11px;
 }
 .profile-actions {
   position: sticky;
@@ -1635,16 +1631,16 @@ svg {
   color: var(--text);
   text-align: left;
   border-radius: 7px;
-  padding: 8px;
-  font-size: 12px;
+  padding: 9px;
+  font-size: 14px;
   transition: background-color 150ms ease, transform 120ms var(--ease-out);
 }
 .profile-action:hover {
   background: var(--panel-2);
 }
 .profile-action svg {
-  width: 15px;
-  height: 15px;
+  width: 17px;
+  height: 17px;
   color: var(--muted);
 }
 
