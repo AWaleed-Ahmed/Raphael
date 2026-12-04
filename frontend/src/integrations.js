@@ -26,8 +26,7 @@ export const SOURCES = [
     id: "github", name: "GitHub", mark: "/brands/github-white.svg", path: "/v1/webhooks/github",
     kinds: (kind) => kind.startsWith("github_"),
     auth: "HMAC signature in X-Hub-Signature-256, checked against RAPHAEL_GITHUB_WEBHOOK_SECRET. Unsigned requests are only for loopback development.",
-    setup: "Point the GitHub App webhook here.",
-    reminder: "Subscribe the GitHub App to Installation events and set its webhook secret to the same value as RAPHAEL_GITHUB_WEBHOOK_SECRET.",
+    reminder: "Point the GitHub App webhook here, subscribe the App to Installation events and set its webhook secret to the same value as RAPHAEL_GITHUB_WEBHOOK_SECRET.",
     doc: { name: "Pilot install guide", href: `${DOCS}/docs/pilot-install.md` },
   },
   {
@@ -203,7 +202,7 @@ export function createIntegrations({ request, demo, api = demo ? demoConnectorAp
     const [badge, tone] = unavailable ? ["Unknown", "muted"] : source.connected ? ["Connected", "success"] : ["Not seen yet", "muted"];
     const last = !unavailable && source.lastAt ? `Last event ${ago(source.lastAt)}` : "";
     return `<li class="int-source-item ${open ? "open" : ""}"><button type="button" class="int-row int-source" data-source="${source.id}" aria-expanded="${open}" aria-controls="setup-${source.id}"><span class="int-mark">${mark}</span><span class="int-text"><strong>${source.name}</strong></span><span class="int-last">${esc(last)}</span><span class="status-badge ${tone}"><span class="status-dot"></span>${badge}</span><span class="int-chevron" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></span></button>
-      <div class="int-setup" id="setup-${source.id}" ${open ? "" : "inert"}><div><dl><div><dt>Endpoint</dt><dd><code>POST ${source.path}</code></dd></div><div><dt>Auth</dt><dd>${source.auth}</dd></div><div><dt>Setup</dt><dd>${source.setup}</dd></div></dl>${source.reminder ? `<p class="int-reminder">${symbol("warning")}<span>${source.reminder}</span></p>` : ""}<a href="${source.doc.href}" target="_blank" rel="noreferrer">${source.doc.name}${symbol("arrow-up-right")}</a></div></div></li>`;
+      <div class="int-setup" id="setup-${source.id}" ${open ? "" : "inert"}><div><dl><div><dt>Endpoint</dt><dd><code>POST ${source.path}</code></dd></div><div><dt>Auth</dt><dd>${source.auth}</dd></div>${source.setup ? `<div><dt>Setup</dt><dd>${source.setup}</dd></div>` : ""}</dl>${source.reminder ? `<p class="int-reminder">${symbol("warning")}<span>${source.reminder}</span></p>` : ""}<a href="${source.doc.href}" target="_blank" rel="noreferrer">${source.doc.name}${symbol("arrow-up-right")}</a></div></div></li>`;
   }
 
   function view({ runs = [], loading = false, unavailable = false, capped = false, ago }) {
@@ -215,7 +214,7 @@ export function createIntegrations({ request, demo, api = demo ? demoConnectorAp
       : capped ? "Based on the 100 most recent runs." : "";
     return `<div class="int-page"><div class="welcome-row"><div><h1 tabindex="-1">Integrations</h1><p class="lede int-lede" aria-live="polite">${headline(state, sources, { loading: waiting, unavailable })}</p></div></div>
       ${connectorsSection(ago)}
-      <section class="int-section" aria-labelledby="int-sources"><header><div><h2 id="int-sources">Sources</h2></div></header><ul class="int-list">${sources.map((source) => sourceRow(source, ago, { loading: waiting, unavailable })).join("")}</ul>${quiet ? `<p class="int-note int-foot">${quiet}</p>` : ""}</section></div>`;
+      <section class="int-section" aria-labelledby="int-sources"><header><div><h2 id="int-sources">Sources</h2></div></header><ul class="int-list int-sources">${sources.map((source) => sourceRow(source, ago, { loading: waiting, unavailable })).join("")}</ul>${quiet ? `<p class="int-note int-foot">${quiet}</p>` : ""}</section></div>`;
   }
 
   // --- Dialogs: native, on <body>, so a console re-render never takes the token away. ---
