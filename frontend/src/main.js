@@ -4,7 +4,7 @@ import { renderRunSections } from "./run-detail-sections.js";
 import "./run-detail.css";
 import { createTooltips, loadCollapsed, saveCollapsed } from "./sidebar.js";
 import { createProfileMenu, demoMetrics } from "./profile-menu.js";
-import { GROUPS, deliveries, deliveryFacts, deliveryNote, group, groupRuns, inIgnis, parseView, summarize, summaryMarkup, symbol, viewHash } from "./overview.js";
+import { GROUPS, deliveries, deliveryFacts, deliveryNote, group, groupRuns, groupCounts, groupIcon, inIgnis, parseView, shortCount, symbol, viewHash } from "./overview.js";
 import { DEMO_IDENTITY, TENANT_KEY, applyTenantSwitch, identityView, pickTenant, roleAllows, userInitials } from "./session.js";
 
 const API_BASE = (import.meta.env.VITE_RAPHAEL_API_URL || "").replace(/\/$/, "");
@@ -331,7 +331,7 @@ let renderedView = parseView(window.location.hash);
 let renderedDetail = null;
 
 const STACKED_ROWS = 20;
-const viewTitle = (view) => (view === "all" ? "All groups" : group(view).title);
+const viewTitle = (view) => (view === "all" ? "Overview" : group(view).title);
 
 // Full run records the console already holds: the samples, or those fetched for the detail panel.
 function loadedRecords() {
@@ -343,31 +343,27 @@ function loadedRecords() {
 
 // Inside one group the detail panel follows that group's runs.
 function keepSelectionInView(view, records) {
-  if (["summary", "all", "recent"].includes(view)) return;
+  if (["all", "recent"].includes(view)) return;
   const runs = groupRuns(view, state.runs, records);
   if (runs.length && !runs.some((run) => run.run_id === state.selectedRunId)) state.selectedRunId = runs[0].run_id;
 }
 
-function summaryView(records) {
-  const cards = summarize({ runs: state.runs, records, loading: state.loading, capped: isCapped(), publishModes: publishModes() });
-  return `<div class="welcome-row"><div><h1 tabindex="-1">Good morning${state.me ? `, ${esc(state.me.github_login)}` : ""}</h1><p class="lede">Here’s what Raphael is watching across your deployments.</p></div>${investigateButton()}</div>
-    ${demoBanner()}
-    ${summaryMarkup(cards, { badge: statusBadge, describe: (run) => `${run.failure_class ? label(run.failure_class) : "No failure detected"} · ${relativeDate(run.updated_at)}` })}
-    ${cappedNote()}`;
-}
-
+// Overview stacks every group; a group's own view shows just that one, with a way back.
 function sectionsView(view, records, selected) {
-  const shown = view === "all" ? GROUPS.map((item) => item.id) : [view];
-  const hasRuns = view === "all" || view === "recent" ? state.runs.length : groupRuns(view, state.runs, records).length;
-  return `<div class="view-head"><div><button type="button" class="back-button" data-open-view="summary">${symbol("arrow-left")}Back to summary</button><h1 tabindex="-1">${viewTitle(view)}</h1><p class="lede">${view === "all" ? "Every group, in full." : group(view).about}</p></div>${investigateButton()}</div>
-    ${view === "all" ? demoBanner() : ""}${cappedNote()}
-    <div class="content-grid ${hasRuns ? "" : "no-detail"}"><div class="group-column">${shown.map((id) => groupSection(id, records, view === "all")).join("")}</div>${hasRuns ? `<aside class="detail-card" aria-label="Run detail">${detailPanel(selected)}</aside>` : ""}</div>`;
+  const all = view === "all";
+  const shown = all ? GROUPS.map((item) => item.id) : [view];
+  const hasRuns = state.loading || (all || view === "recent" ? state.runs.length : groupRuns(view, state.runs, records).length);
+  const head = all
+    ? `<div class="welcome-row"><div><h1 tabindex="-1">Good morning${state.me ? `, ${esc(state.me.github_login)}` : ""}</h1><p class="lede">Here’s what Raphael is watching across your deployments.</p></div>${investigateButton()}</div>${demoBanner()}`
+    : `<div class="view-head"><div><button type="button" class="back-button" data-open-view="all">${symbol("arrow-left")}Back to Overview</button><h1 tabindex="-1">${viewTitle(view)}</h1><p class="lede">${group(view).about}</p></div>${investigateButton()}</div>`;
+  return `${head}${cappedNote()}
+    <div class="content-grid ${hasRuns ? "" : "no-detail"}"><div class="group-column">${shown.map((id) => groupSection(id, records, all)).join("")}</div>${hasRuns ? `<aside class="detail-card" aria-label="Run detail">${detailPanel(selected)}</aside>` : ""}</div>`;
 }
 
 function groupSection(id, records, headed) {
   const meta = group(id);
   const runs = groupRuns(id, state.runs, records);
-  const heading = headed ? `<div class="section-heading"><span class="card-icon">${symbol(meta.icon)}</span><h2 id="heading-${id}">${meta.title}</h2>${id === "safety" ? "" : `<span class="section-count">${runs.length}</span>`}</div>` : "";
+  const heading = headed ? `<div class="section-heading"><span class="card-icon">${groupIcon(meta)}</span><h2 id="heading-${id}"><button type="button" class="heading-button" data-open-view="${id}">${meta.title}${symbol("arrow-right")}</button></h2>${id === "safety" ? "" : `<span class="section-count">${runs.length}</span>`}</div>` : "";
   const row = (run) => runRow(run, inIgnis(records[run.run_id]) ? `${IGNIS_MARK}In the Ignis sandbox` : "");
   // Stacked with the other groups, a long list stops early and links to its own view.
   const limit = headed ? STACKED_ROWS : Infinity;
@@ -382,14 +378,14 @@ function recentCard(limit) {
   const m = metrics();
   const matches = filteredRuns();
   const runs = matches.slice(0, limit);
-  return `<section class="runs-card"><div class="runs-toolbar"><div class="filter-tabs">${filterTab("all", "All runs", state.runs.length)}${filterTab("active", "Active", m.active)}${filterTab("attention", "Attention", m.attention)}${filterTab("recovered", "Recovered", m.recovered)}</div><label class="search-box">${icon("search")}<input id="run-search" placeholder="Search runs" value="${esc(state.query)}"/></label></div><div class="run-list">${runs.length ? runs.map((run) => runRow(run)).join("") : `<div class="empty-state"><div>${icon("search")}</div><strong>No matching runs</strong><span>Try a different search or filter.</span></div>`}</div><div class="table-footer"><span>Showing ${runs.length} of ${state.runs.length} runs</span><button class="pagination-button">1</button><button class="pagination-button muted-page">2</button><button class="pagination-button muted-page">${icon("arrow")}</button></div></section>`;
+  return state.loading && !state.runs.length ? `<div class="runs-card">${emptyRuns("Loading runs…")}</div>` : `<section class="runs-card"><div class="runs-toolbar"><div class="filter-tabs">${filterTab("all", "All runs", state.runs.length)}${filterTab("active", "Active", m.active)}${filterTab("attention", "Attention", m.attention)}${filterTab("recovered", "Recovered", m.recovered)}</div><label class="search-box">${icon("search")}<input id="run-search" placeholder="Search runs" value="${esc(state.query)}"/></label></div><div class="run-list">${runs.length ? runs.map((run) => runRow(run)).join("") : `<div class="empty-state"><div>${icon("search")}</div><strong>No matching runs</strong><span>Try a different search or filter.</span></div>`}</div><div class="table-footer"><span>Showing ${runs.length} of ${state.runs.length} runs</span><button class="pagination-button">1</button><button class="pagination-button muted-page">2</button><button class="pagination-button muted-page">${icon("arrow")}</button></div></section>`;
 }
 
 function safetyCard(records, limit) {
   const facts = deliveryFacts(state.runs, records, publishModes());
   const list = deliveries(state.runs, records);
   const fact = (name, value) => `<div><dt>${name}</dt><dd>${value == null || value === "" ? "Unavailable" : esc(value)}</dd></div>`;
-  return `<div class="runs-card"><dl class="fact-list">${fact("Live deliveries", facts.live)}${fact("Dry runs", facts.dry)}${fact("Counted from", facts.source)}</dl>${list.length ? list.slice(0, limit).map((item) => runRow(item.run, esc(deliveryNote(item)))).join("") : emptyRuns("No deliveries to show", state.demoMode ? "" : "Open a run to load its delivery record.")}</div>`;
+  return `<div class="runs-card"><dl class="fact-list">${fact("Live deliveries", facts.live)}${fact("Dry runs", facts.dry)}${fact("Counted from", facts.source)}</dl>${list.length ? list.slice(0, limit).map((item) => runRow(item.run, esc(deliveryNote(item)))).join("") : emptyRuns(state.loading ? "Loading runs…" : "No deliveries to show", state.demoMode || state.loading ? "" : "Open a run to load its delivery record.")}</div>`;
 }
 
 // /v1/metrics counts every run; demo mode counts the sample records instead.
@@ -410,12 +406,13 @@ function openView(view, animate) {
 window.addEventListener("hashchange", () => {
   const next = parseView(window.location.hash);
   if (next === state.view) return;
-  const from = state.view;
+  // Replacing the shell drops focus; someone navigating from the sidebar stays there.
+  const fromNav = Boolean(document.activeElement?.closest(".nav"));
   state.view = next;
   render();
   state.animateView = false;
   document.querySelector(".main-content").scrollTop = 0;
-  const target = next === "summary" ? document.querySelector(`#card-${from}`) : document.querySelector(".view-head h1");
+  const target = fromNav ? document.querySelector(`.nav [data-open-view="${next}"]`) : document.querySelector(".view-head h1, .welcome-row h1");
   target?.focus({ preventScroll: true });
 });
 
@@ -432,7 +429,7 @@ function render() {
   const view = state.view;
   const records = loadedRecords();
   keepSelectionInView(view, records);
-  const selected = view === "summary" ? null : selectedDetail();
+  const selected = selectedDetail();
   const m = metrics();
   const user = currentUser();
   const entering = view !== renderedView;
@@ -443,13 +440,13 @@ function render() {
       <aside class="sidebar" id="sidebar">
         <div class="brand"><img class="brand-mark" src="/brands/raphael-white.svg" alt="" aria-hidden="true"><div class="brand-text"><strong>raphael</strong><span>deployment intelligence</span></div><button type="button" class="icon-button sidebar-toggle" id="sidebar-toggle" aria-label="Toggle sidebar" aria-controls="sidebar" aria-expanded="${!state.sidebarCollapsed}" data-tip="${toggleTip()}" data-tip-always>${icon("sidebar")}</button></div>
         ${workspaceSwitcher()}
-        <nav class="nav"><div class="nav-label">Workspace</div>${navItem("Overview", "grid", true)}${navItem("Incidents", "activity", false, `${m.attention}`)}${navItem("Deployments", "layers")}${navItem("Integrations", "plug")}</nav>
+        <nav class="nav"><div class="nav-label">Workspace</div>${overviewNav(view, records)}${navItem("Incidents", "activity", `${m.attention}`)}${navItem("Deployments", "layers")}${navItem("Integrations", "plug")}</nav>
         <div class="sidebar-footer"><button type="button" class="user-row" id="profile-trigger-side" popovertarget="profile-menu" aria-haspopup="dialog" aria-expanded="false" aria-label="Profile: ${esc(user.name)}" data-tip="${esc(user.name)}"><span class="user-avatar" aria-hidden="true">${esc(user.initials)}</span><span class="user-text"><strong>${esc(user.name)}</strong><span title="${esc([user.role, user.session].filter(Boolean).join(" · "))}">${esc(user.role)}</span></span><span class="chevron" aria-hidden="true">⌄</span></button></div>
       </aside>
       <main class="main-content ${state.noInstallation ? "no-installation" : ""}" tabindex="-1">
-        <header class="topbar"><div class="breadcrumbs"><span>Workspace</span><b>/</b>${view === "summary" ? "<strong>Overview</strong>" : `<span>Overview</span><b>/</b><strong>${viewTitle(view)}</strong>`}</div><div class="topbar-actions">${state.demoMode ? "" : `<div class="connection-pill"><span></span>Agent connected</div>`}<button class="icon-button" title="Refresh" data-action="refresh">${icon("refresh")}</button><button type="button" class="topbar-avatar" id="profile-trigger-top" popovertarget="profile-menu" data-placement="below" aria-haspopup="dialog" aria-expanded="false" aria-label="Profile: ${esc(user.name)}">${esc(user.initials)}</button></div></header>
+        <header class="topbar"><div class="breadcrumbs"><span>Workspace</span><b>/</b>${view === "all" ? "<strong>Overview</strong>" : `<span>Overview</span><b>/</b><strong>${viewTitle(view)}</strong>`}</div><div class="topbar-actions">${state.demoMode ? "" : `<div class="connection-pill"><span></span>Agent connected</div>`}<button class="icon-button" title="Refresh" data-action="refresh">${icon("refresh")}</button><button type="button" class="topbar-avatar" id="profile-trigger-top" popovertarget="profile-menu" data-placement="below" aria-haspopup="dialog" aria-expanded="false" aria-label="Profile: ${esc(user.name)}">${esc(user.initials)}</button></div></header>
         ${state.noInstallation ? installScreen() : ""}<section class="page-content">
-          <div class="overview-view ${entering && state.animateView ? "view-enter" : ""}">${view === "summary" ? summaryView(records) : sectionsView(view, records, selected)}</div>
+          <div class="overview-view ${entering && state.animateView ? "view-enter" : ""}">${sectionsView(view, records, selected)}</div>
         </section>
       </main>
     </div>
@@ -514,7 +511,14 @@ function detailLoadNotice(run) {
   return `<div class="detail-section"><div class="validation-pending"><span class="pulse"></span><div><strong>Loading run record</strong><p>Fetching evidence, diagnosis, patches, and audit events.</p></div></div></div>`;
 }
 
-function navItem(text, iconName, active = false, count = "") { return `<button type="button" class="nav-item ${active ? "active" : ""}" data-nav="${text}" data-tip="${text}${count ? ` · ${count}` : ""}">${icon(iconName)}<span>${text}</span>${count ? `<em>${count}</em>` : ""}</button>`; }
+function navItem(text, iconName, count = "") { return `<button type="button" class="nav-item" data-nav="${text}" data-tip="${text}${count ? ` · ${count}` : ""}" aria-label="${text}${count ? `, ${count}` : ""}">${icon(iconName)}<span>${text}</span>${count ? `<em>${shortCount(count)}</em>` : ""}</button>`; }
+
+// Overview and, nested under it, one entry per group with its count where there is a real one.
+function overviewNav(view, records) {
+  const counts = groupCounts({ runs: state.runs, records, loading: state.loading, capped: isCapped(), publishModes: publishModes() });
+  const item = (id, text, mark, count, classes = "") => `<button type="button" class="nav-item ${classes} ${view === id ? "active" : ""}" data-open-view="${id}" ${view === id ? `aria-current="page"` : ""} data-tip="${text}${count ? ` · ${count}` : ""}" aria-label="${text}${count ? `, ${count}` : ""}">${mark}<span>${text}</span>${count ? `<em class="${count === "0" ? "zero" : ""}">${shortCount(count)}</em>` : ""}</button>`;
+  return `${item("all", "Overview", icon("grid"), null, view === "all" ? "" : "parent")}<div class="nav-sub" role="group" aria-label="Overview groups">${GROUPS.map((meta) => item(meta.id, meta.title, groupIcon(meta), counts[meta.id], "nav-child")).join("")}</div>`;
+}
 function filterTab(value, text, count) { return `<button class="filter-tab ${state.filter === value ? "active" : ""}" data-filter="${value}">${text}<span>${count}</span></button>`; }
 
 function runRow(run, note = "") {
@@ -538,7 +542,6 @@ function bindEvents() {
   document.querySelector("#sidebar-toggle")?.addEventListener("click", (event) => toggleSidebar(event.currentTarget));
   document.querySelectorAll("[data-run-id]").forEach((el) => el.addEventListener("click", () => selectRun(el)));
   document.querySelectorAll("[data-open-view]").forEach((el) => el.addEventListener("click", (event) => openView(el.dataset.openView, event.detail > 0)));
-  document.querySelector('[data-nav="Overview"]')?.addEventListener("click", (event) => openView("all", event.detail > 0));
   document.querySelectorAll("[data-detail-reload]").forEach((el) => el.addEventListener("click", () => { const run = state.runs.find((item) => item.run_id === el.dataset.detailReload); detailCache.load(el.dataset.detailReload, run?.updated_at).then(render); render(); }));
   document.querySelectorAll("[data-filter]").forEach((el) => el.addEventListener("click", () => { state.filter = el.dataset.filter; render(); }));
   const search = document.querySelector("#run-search");
