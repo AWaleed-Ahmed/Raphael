@@ -4,6 +4,7 @@ import { renderRunSections } from "./run-detail-sections.js";
 import "./run-detail.css";
 import { createTooltips, loadCollapsed, saveCollapsed } from "./sidebar.js";
 import { createProfileMenu, demoMetrics } from "./profile-menu.js";
+import { GROUPS, deliveries, deliveryFacts, deliveryNote, group, groupRuns, inIgnis, parseView, summarize, summaryMarkup, symbol, viewHash } from "./overview.js";
 import { DEMO_IDENTITY, TENANT_KEY, applyTenantSwitch, identityView, pickTenant, roleAllows, userInitials } from "./session.js";
 
 const API_BASE = (import.meta.env.VITE_RAPHAEL_API_URL || "").replace(/\/$/, "");
@@ -193,7 +194,7 @@ const mockDetails = {
   },
   "run-dashboard-2b8e": {
     ...mockRuns[3],
-    current_node: "localize",
+    current_node: "reproduce",
     attempt_count: { diagnosis: 1, patch: 0 },
     trigger: { kind: "alertmanager", received_at: "2026-08-17T05:56:00Z" },
     diagnosis: { classification: { category: "supported", failure_class: "deployment_regression" }, confidence: 0.82, confidence_threshold: 0.7, analyzer: { name: "trace_divergence", mode: "hybrid", version: "0.3.1" }, summary: "p95 latency is diverging from the healthy trace baseline." },
@@ -240,6 +241,7 @@ const state = {
   me: API_BASE ? null : DEMO_IDENTITY,
   tenantId: API_BASE ? "" : DEMO_IDENTITY.tenants[0].tenant_id,
   noInstallation: false,
+  view: parseView(window.location.hash),
 };
 
 // The signed-in user as the shell shows it, from GET /v1/me (see ensureTenant).
@@ -297,8 +299,11 @@ function statusTone(status) {
   return "muted";
 }
 
+const STATUS_NAMES = { success_draft_pr_ready: "Draft PR ready", success_fix_proposed: "Fix proposed", failed_closed: "Failed closed" };
+const IGNIS_MARK = `<img class="ignis-mark" src="/brands/ignis-logo-white.png" alt="" aria-hidden="true">`;
+
 function statusBadge(status) {
-  return `<span class="status-badge ${statusTone(status)}"><span class="status-dot"></span>${esc(label(status))}</span>`;
+  return `<span class="status-badge ${statusTone(status)}"><span class="status-dot"></span>${esc(STATUS_NAMES[status] || label(status))}</span>`;
 }
 
 function initials(repo) {
@@ -318,16 +323,120 @@ function metrics() {
     active: state.runs.filter((r) => ["running", "pending"].includes(r.status)).length,
     recovered: state.runs.filter((r) => r.status.startsWith("success")).length,
     attention: state.runs.filter((r) => ["failed_closed", "escalated"].includes(r.status)).length,
-    reliability: "99.2%",
   };
 }
 
-function render() {
-  const selected = selectedDetail();
+
+let renderedView = parseView(window.location.hash);
+let renderedDetail = null;
+
+const STACKED_ROWS = 20;
+const viewTitle = (view) => (view === "all" ? "All groups" : group(view).title);
+
+// Full run records the console already holds: the samples, or those fetched for the detail panel.
+function loadedRecords() {
+  return Object.fromEntries(state.runs.flatMap((run) => {
+    const record = state.demoMode ? mockDetails[run.run_id] : detailCache.get(detailKey(run.run_id, run.updated_at));
+    return record ? [[run.run_id, { ...record, status: run.status }]] : [];
+  }));
+}
+
+// Inside one group the detail panel follows that group's runs.
+function keepSelectionInView(view, records) {
+  if (["summary", "all", "recent"].includes(view)) return;
+  const runs = groupRuns(view, state.runs, records);
+  if (runs.length && !runs.some((run) => run.run_id === state.selectedRunId)) state.selectedRunId = runs[0].run_id;
+}
+
+function summaryView(records) {
+  const cards = summarize({ runs: state.runs, records, loading: state.loading, capped: isCapped(), publishModes: publishModes() });
+  return `<div class="welcome-row"><div><h1 tabindex="-1">Good morning${state.me ? `, ${esc(state.me.github_login)}` : ""}</h1><p class="lede">Here’s what Raphael is watching across your deployments.</p></div>${investigateButton()}</div>
+    ${demoBanner()}
+    ${summaryMarkup(cards, { badge: statusBadge, describe: (run) => `${run.failure_class ? label(run.failure_class) : "No failure detected"} · ${relativeDate(run.updated_at)}` })}
+    ${cappedNote()}`;
+}
+
+function sectionsView(view, records, selected) {
+  const shown = view === "all" ? GROUPS.map((item) => item.id) : [view];
+  const hasRuns = view === "all" || view === "recent" ? state.runs.length : groupRuns(view, state.runs, records).length;
+  return `<div class="view-head"><div><button type="button" class="back-button" data-open-view="summary">${symbol("arrow-left")}Back to summary</button><h1 tabindex="-1">${viewTitle(view)}</h1><p class="lede">${view === "all" ? "Every group, in full." : group(view).about}</p></div>${investigateButton()}</div>
+    ${view === "all" ? demoBanner() : ""}${cappedNote()}
+    <div class="content-grid ${hasRuns ? "" : "no-detail"}"><div class="group-column">${shown.map((id) => groupSection(id, records, view === "all")).join("")}</div>${hasRuns ? `<aside class="detail-card" aria-label="Run detail">${detailPanel(selected)}</aside>` : ""}</div>`;
+}
+
+function groupSection(id, records, headed) {
+  const meta = group(id);
+  const runs = groupRuns(id, state.runs, records);
+  const heading = headed ? `<div class="section-heading"><span class="card-icon">${symbol(meta.icon)}</span><h2 id="heading-${id}">${meta.title}</h2>${id === "safety" ? "" : `<span class="section-count">${runs.length}</span>`}</div>` : "";
+  const row = (run) => runRow(run, inIgnis(records[run.run_id]) ? `${IGNIS_MARK}In the Ignis sandbox` : "");
+  // Stacked with the other groups, a long list stops early and links to its own view.
+  const limit = headed ? STACKED_ROWS : Infinity;
+  const more = (count) => (count > limit ? `<button type="button" class="more-button" data-open-view="${id}">Show all ${count}</button>` : "");
+  const body = id === "recent" ? recentCard(limit) + more(filteredRuns().length) : id === "safety" ? safetyCard(records, limit) + more(runs.length) : `<div class="runs-card">${runs.length ? runs.slice(0, limit).map(row).join("") : emptyRuns(state.loading ? "Loading runs…" : meta.empty)}</div>${more(runs.length)}`;
+  return `<section class="group-section" data-group="${id}" ${headed ? `aria-labelledby="heading-${id}"` : `aria-label="${meta.title}"`}>${heading}${body}</section>`;
+}
+
+const emptyRuns = (title, hint = "") => `<div class="empty-state"><strong>${title}</strong>${hint ? `<span>${hint}</span>` : ""}</div>`;
+
+function recentCard(limit) {
   const m = metrics();
-  const runs = filteredRuns();
+  const matches = filteredRuns();
+  const runs = matches.slice(0, limit);
+  return `<section class="runs-card"><div class="runs-toolbar"><div class="filter-tabs">${filterTab("all", "All runs", state.runs.length)}${filterTab("active", "Active", m.active)}${filterTab("attention", "Attention", m.attention)}${filterTab("recovered", "Recovered", m.recovered)}</div><label class="search-box">${icon("search")}<input id="run-search" placeholder="Search runs" value="${esc(state.query)}"/></label></div><div class="run-list">${runs.length ? runs.map((run) => runRow(run)).join("") : `<div class="empty-state"><div>${icon("search")}</div><strong>No matching runs</strong><span>Try a different search or filter.</span></div>`}</div><div class="table-footer"><span>Showing ${runs.length} of ${state.runs.length} runs</span><button class="pagination-button">1</button><button class="pagination-button muted-page">2</button><button class="pagination-button muted-page">${icon("arrow")}</button></div></section>`;
+}
+
+function safetyCard(records, limit) {
+  const facts = deliveryFacts(state.runs, records, publishModes());
+  const list = deliveries(state.runs, records);
+  const fact = (name, value) => `<div><dt>${name}</dt><dd>${value == null || value === "" ? "Unavailable" : esc(value)}</dd></div>`;
+  return `<div class="runs-card"><dl class="fact-list">${fact("Live deliveries", facts.live)}${fact("Dry runs", facts.dry)}${fact("Counted from", facts.source)}</dl>${list.length ? list.slice(0, limit).map((item) => runRow(item.run, esc(deliveryNote(item)))).join("") : emptyRuns("No deliveries to show", state.demoMode ? "" : "Open a run to load its delivery record.")}</div>`;
+}
+
+// /v1/metrics counts every run; demo mode counts the sample records instead.
+const publishModes = () => (state.demoMode ? null : state.metrics?.publish_modes || null);
+const isCapped = () => !state.demoMode && state.runs.length >= 100;
+const cappedNote = () => (isCapped() ? `<p class="capped-note">Counts cover the 100 most recent runs.</p>` : "");
+const investigateButton = () => `<button class="primary-button" data-action="new-run" ${hasRole("producer") ? "" : `disabled title="Starting an investigation needs the producer or operator role"`}>${icon("plus")} Investigate a deploy</button>`;
+
+const demoBanner = () => (state.demoMode ? `<div class="demo-banner"><div><strong>You're exploring demo data</strong><span>Connect your Raphael agent to see live incidents, evidence, and validated fixes.</span></div><button class="banner-action" data-action="connect">Try a sample investigation ${icon("arrow")}</button></div>` : "");
+
+// Pointer clicks animate the new view in; keyboard and browser history switch at once.
+function openView(view, animate) {
+  if (view === state.view) { document.querySelector(".main-content").scrollTo({ top: 0 }); return; }
+  state.animateView = animate;
+  window.location.hash = viewHash(view);
+}
+
+window.addEventListener("hashchange", () => {
+  const next = parseView(window.location.hash);
+  if (next === state.view) return;
+  const from = state.view;
+  state.view = next;
+  render();
+  state.animateView = false;
+  document.querySelector(".main-content").scrollTop = 0;
+  const target = next === "summary" ? document.querySelector(`#card-${from}`) : document.querySelector(".view-head h1");
+  target?.focus({ preventScroll: true });
+});
+
+function selectRun(row) {
+  const section = row.closest("[data-group]")?.dataset.group;
+  state.selectedRunId = row.dataset.runId;
+  render();
+  // Rendering replaced the row: give focus back, and on one column bring the detail into view.
+  document.querySelector(`[data-group="${section}"] [data-run-id="${CSS.escape(state.selectedRunId)}"]`)?.focus({ preventScroll: true });
+  if (window.matchMedia("(max-width: 1100px)").matches) document.querySelector(".detail-card")?.scrollIntoView({ block: "start" });
+}
+
+function render() {
+  const view = state.view;
+  const records = loadedRecords();
+  keepSelectionInView(view, records);
+  const selected = view === "summary" ? null : selectedDetail();
+  const m = metrics();
   const user = currentUser();
-  const scrolled = [".sidebar", ".main-content"].map((selector) => [selector, document.querySelector(selector)?.scrollTop || 0]);
+  const entering = view !== renderedView;
+  const scrolled = [".sidebar", ".main-content", ...(renderedDetail === state.selectedRunId ? [".detail-card"] : [])].map((selector) => [selector, document.querySelector(selector)?.scrollTop || 0]);
   tooltips.hide();
   document.querySelector("#app").innerHTML = `
     <div class="app-shell ${state.sidebarCollapsed ? "nav-collapsed" : ""}">
@@ -338,20 +447,18 @@ function render() {
         <div class="sidebar-footer"><button type="button" class="user-row" id="profile-trigger-side" popovertarget="profile-menu" aria-haspopup="dialog" aria-expanded="false" aria-label="Profile: ${esc(user.name)}" data-tip="${esc(user.name)}"><span class="user-avatar" aria-hidden="true">${esc(user.initials)}</span><span class="user-text"><strong>${esc(user.name)}</strong><span title="${esc([user.role, user.session].filter(Boolean).join(" · "))}">${esc(user.role)}</span></span><span class="chevron" aria-hidden="true">⌄</span></button></div>
       </aside>
       <main class="main-content ${state.noInstallation ? "no-installation" : ""}" tabindex="-1">
-        <header class="topbar"><div class="breadcrumbs"><span>Workspace</span><b>/</b><strong>Overview</strong></div><div class="topbar-actions">${state.demoMode ? "" : `<div class="connection-pill"><span></span>Agent connected</div>`}<button class="icon-button" title="Refresh" data-action="refresh">${icon("refresh")}</button><button type="button" class="topbar-avatar" id="profile-trigger-top" popovertarget="profile-menu" data-placement="below" aria-haspopup="dialog" aria-expanded="false" aria-label="Profile: ${esc(user.name)}">${esc(user.initials)}</button></div></header>
+        <header class="topbar"><div class="breadcrumbs"><span>Workspace</span><b>/</b>${view === "summary" ? "<strong>Overview</strong>" : `<span>Overview</span><b>/</b><strong>${viewTitle(view)}</strong>`}</div><div class="topbar-actions">${state.demoMode ? "" : `<div class="connection-pill"><span></span>Agent connected</div>`}<button class="icon-button" title="Refresh" data-action="refresh">${icon("refresh")}</button><button type="button" class="topbar-avatar" id="profile-trigger-top" popovertarget="profile-menu" data-placement="below" aria-haspopup="dialog" aria-expanded="false" aria-label="Profile: ${esc(user.name)}">${esc(user.initials)}</button></div></header>
         ${state.noInstallation ? installScreen() : ""}<section class="page-content">
-          <div class="welcome-row"><div><p class="eyebrow">MONDAY, AUGUST 17, 2026</p><h1>Good morning${state.me ? `, ${esc(state.me.github_login)}` : ""}</h1><p class="lede">Here’s what Raphael is watching across your deployments.</p></div><button class="primary-button" data-action="new-run" ${hasRole("producer") ? "" : `disabled title="Starting a diagnostic needs the producer or operator role"`}>${icon("plus")} Start diagnostic</button></div>
-          ${state.demoMode ? `<div class="demo-banner"><div><strong>You're exploring demo data</strong><span>Connect your Raphael agent to see live incidents, evidence, and validated fixes.</span></div><button class="banner-action" data-action="connect">Connect agent ${icon("arrow")}</button></div>` : ""}
-          <div class="metric-grid"><div class="metric-card"><div class="metric-label">Active runs <span class="metric-icon blue">${icon("activity")}</span></div><div class="metric-value">${m.active}</div><div class="metric-foot"><span class="trend neutral">● monitoring</span><span>right now</span></div></div><div class="metric-card"><div class="metric-label">Fixes validated <span class="metric-icon green">${icon("check")}</span></div><div class="metric-value">${m.recovered}</div><div class="metric-foot"><span class="trend up">↑ 18%</span><span>vs last week</span></div></div><div class="metric-card"><div class="metric-label">Needs attention <span class="metric-icon orange">${icon("alert")}</span></div><div class="metric-value">${m.attention}</div><div class="metric-foot"><span class="trend down">↓ 2</span><span>vs last week</span></div></div><div class="metric-card accent-card"><div class="metric-label">Reliability score <span class="metric-icon violet">${icon("activity")}</span></div><div class="metric-value">${m.reliability}</div><div class="metric-foot"><span class="trend up">↑ 0.8%</span><span>last 30 days</span></div></div></div>
-          <div class="section-heading"><div><h2>Recent runs</h2><p>Every signal, hypothesis, and sandbox result in one place.</p></div><button class="outline-button" data-action="view-all">View all ${icon("arrow")}</button></div>
-          <div class="content-grid"><section class="runs-card"><div class="runs-toolbar"><div class="filter-tabs">${filterTab("all", "All runs", state.runs.length)}${filterTab("active", "Active", m.active)}${filterTab("attention", "Attention", m.attention)}${filterTab("recovered", "Recovered", m.recovered)}</div><label class="search-box">${icon("search")}<input id="run-search" placeholder="Search runs" value="${esc(state.query)}"/></label></div><div class="run-list">${runs.length ? runs.map(runRow).join("") : `<div class="empty-state"><div>${icon("search")}</div><strong>No matching runs</strong><span>Try a different search or filter.</span></div>`}</div><div class="table-footer"><span>Showing ${runs.length} of ${state.runs.length} runs</span><button class="pagination-button">1</button><button class="pagination-button muted-page">2</button><button class="pagination-button muted-page">${icon("arrow")}</button></div></section><aside class="detail-card">${detailPanel(selected)}</aside></div>
+          <div class="overview-view ${entering && state.animateView ? "view-enter" : ""}">${view === "summary" ? summaryView(records) : sectionsView(view, records, selected)}</div>
         </section>
       </main>
     </div>
     ${state.toast ? `<div class="toast ${state.toast.kind}"><span>${state.toast.kind === "success" ? icon("check") : icon("alert")}</span>${esc(state.toast.message)}</div>` : ""}
     <div id="modal-root"></div>
   `;
-  for (const [selector, top] of scrolled) document.querySelector(selector).scrollTop = top;
+  for (const [selector, top] of scrolled) { const node = document.querySelector(selector); if (node) node.scrollTop = top; }
+  renderedView = view;
+  renderedDetail = state.selectedRunId;
   // The page scrolls inside <main>; keep it focused so arrow and page keys still work.
   if (document.activeElement === document.body) document.querySelector(".main-content").focus({ preventScroll: true });
   bindEvents();
@@ -403,33 +510,35 @@ function selectedDetail() {
 }
 
 function detailLoadNotice(run) {
-  if (run.detail_state === "error") return `<div class="detail-section"><div class="validation-row failed"><span>${icon("alert")}</span><div><strong>Could not load the run record</strong><p>${esc(run.detail_error || "Request failed")}</p></div><button class="outline-button small" data-detail-reload="${esc(run.run_id)}">${icon("refresh")} Retry</button></div></div>`;
+  if (run.detail_state === "error") return `<div class="detail-section"><div class="validation-row failed"><span>${icon("alert")}</span><div><strong>Could not load the run record</strong><p>${esc(run.detail_error || "Request failed")}</p></div><button class="outline-button small" data-detail-reload="${esc(run.run_id)}">${icon("refresh")} Try again</button></div></div>`;
   return `<div class="detail-section"><div class="validation-pending"><span class="pulse"></span><div><strong>Loading run record</strong><p>Fetching evidence, diagnosis, patches, and audit events.</p></div></div></div>`;
 }
 
-function navItem(text, iconName, active = false, count = "") { return `<button class="nav-item ${active ? "active" : ""}" data-nav="${text}" data-tip="${text}${count ? ` · ${count}` : ""}">${icon(iconName)}<span>${text}</span>${count ? `<em>${count}</em>` : ""}</button>`; }
+function navItem(text, iconName, active = false, count = "") { return `<button type="button" class="nav-item ${active ? "active" : ""}" data-nav="${text}" data-tip="${text}${count ? ` · ${count}` : ""}">${icon(iconName)}<span>${text}</span>${count ? `<em>${count}</em>` : ""}</button>`; }
 function filterTab(value, text, count) { return `<button class="filter-tab ${state.filter === value ? "active" : ""}" data-filter="${value}">${text}<span>${count}</span></button>`; }
 
-function runRow(run) {
+function runRow(run, note = "") {
   const selected = state.selectedRunId === run.run_id;
-  return `<button class="run-row ${selected ? "selected" : ""}" data-run-id="${esc(run.run_id)}"><div class="repo-avatar ${statusTone(run.status)}">${initials(run.repository)}</div><div class="run-main"><div class="run-title"><strong>${esc(run.repository.owner)}/${esc(run.repository.name)}</strong>${statusBadge(run.status)}</div><div class="run-meta"><span>${esc(run.failure_class ? label(run.failure_class) : "No failure detected")}</span><span class="dot-separator">·</span><span>${relativeDate(run.updated_at)}</span></div></div><div class="run-trigger">${esc(label(run.trigger_kind))}</div><div class="row-arrow">${icon("arrow")}</div></button>`;
+  return `<button class="run-row ${selected ? "selected" : ""}" data-run-id="${esc(run.run_id)}"><div class="repo-avatar ${statusTone(run.status)}">${initials(run.repository)}</div><div class="run-main"><div class="run-title"><strong title="${esc(run.repository.owner)}/${esc(run.repository.name)}">${esc(run.repository.owner)}/${esc(run.repository.name)}</strong>${statusBadge(run.status)}</div><div class="run-meta"><span>${esc(run.failure_class ? label(run.failure_class) : "No failure detected")}</span><span class="dot-separator">·</span><span>${relativeDate(run.updated_at)}</span></div>${note ? `<div class="run-note">${note}</div>` : ""}</div><div class="run-trigger">${esc(label(run.trigger_kind))}</div><div class="row-arrow">${icon("arrow")}</div></button>`;
 }
 
 function detailPanel(run) {
   if (!run) return `<div class="detail-empty">Select a run to inspect its evidence.</div>`;
-  return `<div class="detail-header"><div><p class="eyebrow">RUN DETAIL</p><h2>${esc(run.repository.owner)}/${esc(run.repository.name)}</h2><p class="detail-id">${esc(run.run_id)} <span>·</span> ${esc(run.commit_sha.slice(0, 12))}</p></div><button class="icon-button">${icon("more")}</button></div><div class="detail-actions">${run.status === "running" ? `<button class="outline-button small" data-action="escalate" data-run="${run.run_id}" ${operatorOnly()}>Escalate</button>` : `<button class="outline-button small" data-action="retry" data-run="${run.run_id}" ${operatorOnly()}>${icon("refresh")} Retry</button>`}<button class="primary-button small" data-action="feedback" data-run="${run.run_id}" ${operatorOnly()}>Give feedback</button></div>${canOperate() ? "" : `<p class="role-note">View only. Retry, escalate and feedback need the operator role on ${esc(currentTenant()?.github_login || "this workspace")}.</p>`}<div class="detail-status-row"><div>${statusBadge(run.status)}</div><span>Updated ${formatDate(run.updated_at)}</span></div>${run.detail_state ? detailLoadNotice(run) : renderRunSections(run, { delivery: run.pull_request_url ? deliveryBlock(run) : "" })}<div class="detail-footer"><span>Created ${formatDate(run.created_at)}</span><button class="link-button">Open audit log ${icon("arrow")}</button></div>`;
+  return `<div class="detail-header"><div><h2>${esc(run.repository.owner)}/${esc(run.repository.name)}</h2><p class="detail-id">${esc(run.run_id)} <span>·</span> ${esc(run.commit_sha.slice(0, 12))}</p></div><button class="icon-button">${icon("more")}</button></div><div class="detail-actions">${run.status === "running" ? `<button class="outline-button small" data-action="escalate" data-run="${run.run_id}" ${operatorOnly()}>Hand to a person</button>` : `<button class="outline-button small" data-action="retry" data-run="${run.run_id}" ${operatorOnly()}>${icon("refresh")} Try again</button>`}<button class="primary-button small" data-action="feedback" data-run="${run.run_id}" ${operatorOnly()}>Rate the outcome</button></div>${canOperate() ? "" : `<p class="role-note">View only. Trying again, handing off and rating need the operator role on ${esc(currentTenant()?.github_login || "this workspace")}.</p>`}<div class="detail-status-row"><div>${statusBadge(run.status)}</div><span>Updated ${formatDate(run.updated_at)}</span></div>${run.detail_state ? detailLoadNotice(run) : renderRunSections(run, { delivery: run.pull_request_url ? deliveryBlock(run) : "" })}<div class="detail-footer"><span>Created ${formatDate(run.created_at)}</span><button class="link-button">Open audit log ${icon("arrow")}</button></div>`;
 }
 
 function deliveryBlock(run) {
   const pr = run.pull_request_url;
   const patches = run.candidate_patches || [];
   if (!pr && !patches.length) return "";
-  return `<div class="detail-section delivery-section"><div class="detail-section-title"><span class="number-badge">05</span><div><h3>Delivery</h3><p>${pr ? "Draft pull request ready for review" : "Candidate patch under review"}</p></div></div><div class="delivery-row"><div class="delivery-icon">${icon(pr ? "external" : "layers")}</div><div><strong>${pr ? "Draft PR opened" : `${patches.length} candidate patch${patches.length > 1 ? "es" : ""}`}</strong><p>${pr ? "Review the evidence matrix and rollback steps in GitHub." : `${esc(patches[0]?.path || "source candidate")} · score ${Math.round((patches[0]?.score || 0) * 100)}%`}</p></div>${pr ? `<a class="outline-button small" href="${esc(pr)}" target="_blank" rel="noreferrer">Open PR ${icon("arrow")}</a>` : ""}</div></div>`;
+  return `<div class="detail-section delivery-section"><div class="detail-section-title"><span class="number-badge">05</span><div><h3>Delivery</h3><p>${pr ? "Draft pull request ready for review" : "Candidate patch under review"}</p></div></div><div class="delivery-row"><div class="delivery-icon">${icon(pr ? "external" : "layers")}</div><div><strong>${pr ? "Draft PR opened" : `${patches.length} candidate patch${patches.length > 1 ? "es" : ""}`}</strong><p>${pr ? "Review the evidence matrix and rollback steps in GitHub." : `${esc(patches[0]?.path || "source candidate")} · score ${Math.round((patches[0]?.score || 0) * 100)}%`}</p></div>${pr ? `<a class="outline-button small" href="${esc(pr)}" target="_blank" rel="noreferrer">Review your fix ${icon("arrow")}</a>` : ""}</div></div>`;
 }
 
 function bindEvents() {
   document.querySelector("#sidebar-toggle")?.addEventListener("click", (event) => toggleSidebar(event.currentTarget));
-  document.querySelectorAll("[data-run-id]").forEach((el) => el.addEventListener("click", () => { state.selectedRunId = el.dataset.runId; render(); }));
+  document.querySelectorAll("[data-run-id]").forEach((el) => el.addEventListener("click", () => selectRun(el)));
+  document.querySelectorAll("[data-open-view]").forEach((el) => el.addEventListener("click", (event) => openView(el.dataset.openView, event.detail > 0)));
+  document.querySelector('[data-nav="Overview"]')?.addEventListener("click", (event) => openView("all", event.detail > 0));
   document.querySelectorAll("[data-detail-reload]").forEach((el) => el.addEventListener("click", () => { const run = state.runs.find((item) => item.run_id === el.dataset.detailReload); detailCache.load(el.dataset.detailReload, run?.updated_at).then(render); render(); }));
   document.querySelectorAll("[data-filter]").forEach((el) => el.addEventListener("click", () => { state.filter = el.dataset.filter; render(); }));
   const search = document.querySelector("#run-search");
@@ -442,26 +551,30 @@ async function handleAction(action, runId) {
   if (action === "refresh") return loadRuns();
   if (action === "reload-session") return window.location.reload();
   if (action === "new-run" || action === "connect") return openCreateModal();
-  if (action === "view-all") { state.filter = "all"; state.query = ""; render(); return; }
   if (!runId) return;
   if (action === "feedback") return openFeedbackModal(runId);
   const verb = action === "retry" ? "retry" : "escalate";
   try {
     await apiAction(runId, verb);
-    state.toast = { kind: "success", message: `${label(verb)} requested for ${runId}` };
+    const done = verb === "retry" ? "Trying again" : "Handed to a person";
+    state.toast = { kind: "success", message: state.demoMode ? `Demo only: ${done.toLowerCase()} for ${runId}` : `${done}: ${runId}` };
     await loadRuns(false);
   } catch (error) { state.toast = { kind: "error", message: error.message || "Action could not be completed" }; render(); }
 }
 
 function openFeedbackModal(runId) {
-  document.querySelector("#modal-root").innerHTML = `<div class="modal-backdrop"><div class="modal"><button class="modal-close" data-close>×</button><p class="eyebrow">RUN FEEDBACK</p><h2>How did this remediation land?</h2><p class="modal-copy">Your feedback becomes part of Raphael’s audit trail and learning set.</p><div class="feedback-options"><button data-feedback="accepted">✓ Accepted</button><button data-feedback="edited">↗ Edited</button><button data-feedback="rejected">× Rejected</button></div><textarea id="feedback-notes" placeholder="Optional notes for your team"></textarea><button class="primary-button full" data-submit-feedback="${runId}">Save feedback</button></div></div>`;
+  // A rating never merges or publishes, so a dry run must not read as shipping.
+  const publish = loadedRecords()[runId]?.publish;
+  const dry = publish && (publish.mode === "dry_run" || publish.dry_run);
+  const choices = [["accepted", "check", dry ? "Looks right" : "Ship it"], ["edited", "sliders", "Right with edits"], ["rejected", "alert", "Not this one"]];
+  document.querySelector("#modal-root").innerHTML = `<div class="modal-backdrop"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><button class="modal-close" data-close aria-label="Close">×</button><h2 id="modal-title">How did this fix land?</h2><p class="modal-copy">Your verdict joins the audit trail and learning set. It doesn’t merge or publish anything.</p><div class="feedback-options">${choices.map(([value, name, text]) => `<button type="button" data-feedback="${value}" aria-pressed="false">${icon(name)}${text}</button>`).join("")}</div><textarea id="feedback-notes" aria-label="Notes for your team" placeholder="Optional notes for your team"></textarea><button class="primary-button full" data-submit-feedback="${esc(runId)}">Send verdict</button></div></div>`;
   document.querySelector("[data-close]")?.addEventListener("click", closeModal);
-  document.querySelectorAll("[data-feedback]").forEach((button) => button.addEventListener("click", () => { document.querySelectorAll("[data-feedback]").forEach((b) => b.classList.remove("selected")); button.classList.add("selected"); button.dataset.selected = "true"; }));
-  document.querySelector("[data-submit-feedback]")?.addEventListener("click", async (event) => { const chosen = document.querySelector("[data-feedback].selected")?.dataset.feedback; if (!chosen) return; try { await apiAction(event.target.dataset.submitFeedback, "feedback", chosen, document.querySelector("#feedback-notes")?.value); state.toast = { kind: "success", message: "Feedback recorded" }; closeModal(); render(); } catch (error) { state.toast = { kind: "error", message: error.message }; render(); } });
+  document.querySelectorAll("[data-feedback]").forEach((button) => button.addEventListener("click", () => { document.querySelectorAll("[data-feedback]").forEach((b) => { b.classList.remove("selected"); b.setAttribute("aria-pressed", "false"); }); button.classList.add("selected"); button.setAttribute("aria-pressed", "true"); button.dataset.selected = "true"; }));
+  document.querySelector("[data-submit-feedback]")?.addEventListener("click", async (event) => { const chosen = document.querySelector("[data-feedback].selected")?.dataset.feedback; if (!chosen) return; try { await apiAction(event.target.dataset.submitFeedback, "feedback", chosen, document.querySelector("#feedback-notes")?.value); state.toast = { kind: "success", message: state.demoMode ? "Demo only: verdict not sent" : "Verdict recorded" }; closeModal(); render(); } catch (error) { state.toast = { kind: "error", message: error.message }; render(); } });
 }
 
 function openCreateModal() {
-  document.querySelector("#modal-root").innerHTML = `<div class="modal-backdrop"><div class="modal"><button class="modal-close" data-close>×</button><p class="eyebrow">MANUAL DIAGNOSTIC</p><h2>Start a safe diagnostic</h2><p class="modal-copy">Create a run from a pinned commit. Raphael will apply the same partner and sandbox gates as webhook-triggered runs.</p><label>Repository<input id="new-repo" value="acme-platform/checkout" /></label><label>Commit SHA<input id="new-sha" value="a5d9c13b2e4f8a77" /></label><label>Environment<select id="new-env"><option>staging</option><option>preview</option><option>production (observe only)</option></select></label><button class="primary-button full" data-submit-run>Start diagnostic ${icon("arrow")}</button></div></div>`;
+  document.querySelector("#modal-root").innerHTML = `<div class="modal-backdrop"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><button class="modal-close" data-close aria-label="Close">×</button><h2 id="modal-title">Investigate a deploy</h2><p class="modal-copy">Create a run from a pinned commit. Raphael will apply the same partner and sandbox gates as webhook-triggered runs.</p><label>Repository<input id="new-repo" value="acme-platform/checkout" /></label><label>Commit SHA<input id="new-sha" value="a5d9c13b2e4f8a77" /></label><label>Environment<select id="new-env"><option>staging</option><option>preview</option><option>production (observe only)</option></select></label><button class="primary-button full" data-submit-run>Start investigating ${icon("arrow")}</button></div></div>`;
   document.querySelector("[data-close]")?.addEventListener("click", closeModal);
   document.querySelector("[data-submit-run]")?.addEventListener("click", submitCreate);
 }
@@ -469,7 +582,7 @@ function openCreateModal() {
 async function submitCreate() {
   const [owner, name] = document.querySelector("#new-repo").value.trim().split("/");
   if (!owner || !name) return;
-  try { const result = await apiCreate({ trigger_kind: "manual_ui", action_id: crypto.randomUUID(), repository: { owner, name }, commit_sha: document.querySelector("#new-sha").value.trim(), target_environment: document.querySelector("#new-env").value }); state.toast = { kind: "success", message: `Diagnostic ${result.run_id || "created"}` }; closeModal(); await loadRuns(false); } catch (error) { state.toast = { kind: "error", message: error.message }; render(); }
+  try { const result = await apiCreate({ trigger_kind: "manual_ui", action_id: crypto.randomUUID(), repository: { owner, name }, commit_sha: document.querySelector("#new-sha").value.trim(), target_environment: document.querySelector("#new-env").value }); state.toast = { kind: "success", message: state.demoMode ? `Demo only: sample run added for ${owner}/${name}` : `Investigating ${owner}/${name}` }; closeModal(); await loadRuns(false); } catch (error) { state.toast = { kind: "error", message: error.message }; render(); }
 }
 
 function closeModal() { document.querySelector("#modal-root").innerHTML = ""; }
