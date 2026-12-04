@@ -4,7 +4,8 @@ import { renderRunSections } from "./run-detail-sections.js";
 import "./run-detail.css";
 import { createTooltips, loadCollapsed, saveCollapsed } from "./sidebar.js";
 import { createProfileMenu, demoMetrics } from "./profile-menu.js";
-import { digest, digestMarkup, GROUPS, deliveries, deliveryFacts, deliveryNote, group, groupRuns, groupCounts, groupIcon, inIgnis, parseView, shortCount, symbol, viewHash } from "./overview.js";
+import { feedMarkup, listsMarkup, LISTS, LIST_ROWS, storyFeed, GROUPS, deliveries, deliveryFacts, deliveryNote, group, groupRuns, groupCounts, groupIcon, inIgnis, parseView, shortCount, symbol, viewHash } from "./overview.js";
+import { autoRange, demoHistory, healthBody, healthCard, healthSeries, mountHealth, RANGES } from "./deploy-health.js";
 import { DEMO_IDENTITY, TENANT_KEY, applyTenantSwitch, identityView, pickTenant, roleAllows, userInitials } from "./session.js";
 
 const API_BASE = (import.meta.env.VITE_RAPHAEL_API_URL || "").replace(/\/$/, "");
@@ -161,7 +162,7 @@ const mockDetails = {
     model_results: { failure_classifier: { failure_class: "probe_misconfiguration", confidence: 0.96, rule_based: true }, trace_anomaly: { is_anomaly: true, anomaly_probability: 0.998, rule_evidence: "error_status_vs_healthy_baseline" }, patch_selector: { policy_allowed: true, safe_template: "fix_probe_port_mismatch", requires_sandbox_validation: true } },
     budget_snapshot: { max_wall_seconds: 1800, max_diagnosis_attempts: 2, max_patch_attempts: 3, max_cost_usd: 1.5 },
     token_and_cost_usage: { model_tokens: 18240, estimated_cost_usd: 0.21 },
-    audit_events: [{ at: "2026-08-17T07:44:02Z", node: "ingest", event: "accepted", detail: "GitHub check failure accepted" }, { at: "2026-08-17T07:49:18Z", node: "reproduce", event: "reproduced", detail: "bad signature reproduced" }, { at: "2026-08-17T07:51:40Z", node: "publish_or_escalate", event: "published", detail: "draft PR opened" }],
+    audit_events: [{ at: "2026-08-17T07:44:02Z", node: "ingest", event: "accepted", detail: "GitHub check failure accepted" }, { at: "2026-08-17T07:45:10Z", node: "evidence", event: "collected", detail: "n=1" }, { at: "2026-08-17T07:46:05Z", node: "diagnose", event: "selected", detail: "hyp-probe confidence=0.91" }, { at: "2026-08-17T07:49:18Z", node: "reproduce", event: "reproduced", detail: "bad signature reproduced" }, { at: "2026-08-17T07:50:05Z", node: "patch", event: "policy_allowed", detail: "patch-1" }, { at: "2026-08-17T07:50:58Z", node: "validate", event: "passed", detail: "signature cleared" }, { at: "2026-08-17T07:51:40Z", node: "publish_or_escalate", event: "published", detail: "draft PR opened" }],
   },
   "run-benchmark-91c8": {
     ...mockRuns[2],
@@ -242,6 +243,10 @@ const state = {
   tenantId: API_BASE ? "" : DEMO_IDENTITY.tenants[0].tenant_id,
   noInstallation: false,
   view: parseView(window.location.hash),
+  // Chart period; null lets the data pick one until the reader does.
+  chartRange: null,
+  chartTable: false,
+  historyShown: false,
 };
 
 // The signed-in user as the shell shows it, from GET /v1/me (see ensureTenant).
@@ -348,13 +353,65 @@ function keepSelectionInView(view, records) {
   if (runs.length && !runs.some((run) => run.run_id === state.selectedRunId)) state.selectedRunId = runs[0].run_id;
 }
 
-// The Overview is a digest: a greeting and one line per group.
+// The chart plots what the runs record. Demo mode adds a generated year behind the samples.
+function healthData(range = state.chartRange) {
+  const newest = Math.max(...state.runs.map((run) => Date.parse(run.created_at)).filter(Number.isFinite));
+  const demo = state.demoMode && Number.isFinite(newest);
+  const runs = demo ? [...demoHistory(newest), ...state.runs] : state.runs;
+  const end = demo ? newest : Date.now();
+  const chosen = range || autoRange(runs, end);
+  return { range: chosen, series: healthSeries(runs, chosen, end), demo, loading: state.loading && !state.runs.length };
+}
+
+// Live list rows are summaries. The Overview needs the full record of each run it lists
+// (for its stage) and of the latest few (for History); the detail cache keeps them.
+function loadOverviewRecords(records) {
+  if (state.demoMode) return false;
+  const latest = [...state.runs].sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at)).slice(0, 6);
+  const wanted = new Set([...latest, ...LISTS.flatMap((list) => groupRuns(list.id, state.runs, records).slice(0, LIST_ROWS))]);
+  const started = [];
+  let pending = false;
+  for (const run of wanted) {
+    const status = detailCache.status(detailKey(run.run_id, run.updated_at));
+    if (status === "idle") started.push(detailCache.load(run.run_id, run.updated_at));
+    pending ||= status === "idle" || status === "loading";
+  }
+  if (started.length) Promise.all(started).then(render);
+  return pending;
+}
+
 function overviewView(records) {
-  const rows = digest({ runs: state.runs, records, loading: state.loading, capped: isCapped(), publishModes: publishModes() });
+  const waiting = state.loading && !state.runs.length;
+  const pending = loadOverviewRecords(records);
+  // Only the first load holds History back; a refresh keeps what is already there.
+  if (!state.runs.length) state.historyShown = false;
+  const historyLoading = waiting || (pending && !state.historyShown);
+  if (!historyLoading && state.runs.length) state.historyShown = true;
   return `<div class="welcome-row"><div><h1 tabindex="-1">Good morning${state.me ? `, ${esc(state.me.github_login)}` : ""}</h1><p class="lede">Here’s what Raphael is watching across your deployments.</p></div>${investigateButton()}</div>
-    ${demoBanner()}
-    ${digestMarkup(rows, { badge: statusBadge, describe: (run) => `${run.failure_class ? label(run.failure_class) : "No failure detected"} · ${relativeDate(run.updated_at)}` })}
-    ${cappedNote()}`;
+    <div class="ov-grid"><div class="ov-main">${healthCard({ ...healthData(), tableOpen: state.chartTable })}${listsMarkup({ runs: state.runs, records, loading: state.loading, ago: relativeDate })}${cappedNote()}</div>
+    <aside class="ov-rail" aria-labelledby="history-title"><h2 id="history-title">History</h2>${feedMarkup(historyLoading ? [] : storyFeed(state.runs, records), { runs: state.runs, loading: historyLoading })}</aside></div>`;
+}
+
+let disposeChart = () => {};
+
+function mountChart() {
+  disposeChart();
+  const plot = document.querySelector(".hc-plot:not(.hc-empty)");
+  const { series, range } = plot ? healthData() : { series: [] };
+  disposeChart = mountHealth(plot, series, range);
+  document.querySelector("details.hc-table")?.addEventListener("toggle", (event) => { state.chartTable = event.target.open; });
+}
+
+// Only the card's inside changes, so the tab underline can travel to the new period.
+function setRange(button, animate) {
+  if (!RANGES.some((item) => item.id === button.dataset.range)) return;
+  state.chartRange = button.dataset.range;
+  const tabs = button.closest(".range-tabs");
+  tabs.classList.toggle("instant", !animate);
+  tabs.style.setProperty("--at", RANGES.findIndex((item) => item.id === state.chartRange));
+  tabs.querySelectorAll("[data-range]").forEach((tab) => tab.setAttribute("aria-pressed", String(tab === button)));
+  document.querySelector(".health-body").innerHTML = healthBody({ ...healthData(), tableOpen: state.chartTable });
+  mountChart();
 }
 
 // A group's own view: its runs beside the selected run's detail, with a way back.
@@ -399,7 +456,6 @@ const isCapped = () => !state.demoMode && state.runs.length >= 100;
 const cappedNote = () => (isCapped() ? `<p class="capped-note">Counts cover the 100 most recent runs.</p>` : "");
 const investigateButton = () => `<button class="primary-button" data-action="new-run" ${hasRole("producer") ? "" : `disabled title="Starting an investigation needs the producer or operator role"`}>${icon("plus")} Investigate a deploy</button>`;
 
-const demoBanner = () => (state.demoMode ? `<div class="demo-banner"><div><strong>You're exploring demo data</strong><span>Connect your Raphael agent to see live incidents, evidence, and validated fixes.</span></div><button class="banner-action" data-action="connect">Try a sample investigation ${icon("arrow")}</button></div>` : "");
 
 // Pointer clicks animate the new view in; keyboard and browser history switch at once.
 function openView(view, animate) {
@@ -425,7 +481,7 @@ window.addEventListener("hashchange", () => {
   state.revealRun = false;
 });
 
-// The run named in a digest row opens in its group, with nothing filtering it out.
+// A run opened from the Overview shows in its group, with nothing filtering it out.
 function openRun(button, animate) {
   state.selectedRunId = button.dataset.openRun;
   state.filter = "all";
@@ -453,6 +509,7 @@ function render() {
   const entering = view !== renderedView;
   const scrolled = [".sidebar", ".main-content", ...(renderedDetail === state.selectedRunId ? [".detail-card"] : [])].map((selector) => [selector, document.querySelector(selector)?.scrollTop || 0]);
   tooltips.hide();
+  disposeChart();
   document.querySelector("#app").innerHTML = `
     <div class="app-shell ${state.sidebarCollapsed ? "nav-collapsed" : ""}">
       <aside class="sidebar" id="sidebar">
@@ -477,6 +534,7 @@ function render() {
   // The page scrolls inside <main>; keep it focused so arrow and page keys still work.
   if (document.activeElement === document.body) document.querySelector(".main-content").focus({ preventScroll: true });
   bindEvents();
+  mountChart();
   profileMenu.sync();
 }
 
@@ -561,6 +619,7 @@ function bindEvents() {
   document.querySelectorAll("[data-run-id]").forEach((el) => el.addEventListener("click", () => selectRun(el)));
   document.querySelectorAll("[data-open-run]").forEach((el) => el.addEventListener("click", (event) => openRun(el, event.detail > 0)));
   document.querySelectorAll("[data-open-view]").forEach((el) => el.addEventListener("click", (event) => openView(el.dataset.openView, event.detail > 0)));
+  document.querySelectorAll("[data-range]").forEach((el) => el.addEventListener("click", (event) => setRange(el, event.detail > 0)));
   document.querySelectorAll("[data-detail-reload]").forEach((el) => el.addEventListener("click", () => { const run = state.runs.find((item) => item.run_id === el.dataset.detailReload); detailCache.load(el.dataset.detailReload, run?.updated_at).then(render); render(); }));
   document.querySelectorAll("[data-filter]").forEach((el) => el.addEventListener("click", () => { state.filter = el.dataset.filter; render(); }));
   const search = document.querySelector("#run-search");
@@ -573,7 +632,7 @@ async function handleAction(action, runId) {
   if (action === "refresh") return loadRuns();
   if (action === "show-all") { const shown = document.querySelectorAll(".group-section .run-row").length; state.showAll = true; render(); document.querySelectorAll(".group-section .run-row")[shown]?.focus({ preventScroll: true }); return; }
   if (action === "reload-session") return window.location.reload();
-  if (action === "new-run" || action === "connect") return openCreateModal();
+  if (action === "new-run") return openCreateModal();
   if (!runId) return;
   if (action === "feedback") return openFeedbackModal(runId);
   const verb = action === "retry" ? "retry" : "escalate";

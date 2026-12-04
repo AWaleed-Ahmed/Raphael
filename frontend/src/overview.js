@@ -14,7 +14,7 @@ export const GROUPS = [
 export const group = (id) => GROUPS.find((item) => item.id === id);
 
 // The open view lives in the URL hash, so reload and the browser's back button keep it.
-// "overview" is the digest; anything else is one group.
+// "overview" is the Overview page; anything else is one group.
 export function parseView(hash) {
   const id = /^#overview\/([a-z]+)$/.exec(hash || "")?.[1];
   return group(id) ? id : "overview";
@@ -83,30 +83,6 @@ export function groupCounts({ runs, records = {}, loading = false, capped = fals
   }));
 }
 
-// The run the digest names for a group. Attention is about who has waited longest,
-// escalations first; the other groups lead with their own order.
-export function leadRun(id, runs, records = {}) {
-  const list = groupRuns(id, runs, records);
-  if (id !== "attention") return list[0] || null;
-  const oldest = [...list].reverse();
-  return oldest.find((run) => run.status === "escalated") || oldest[0] || null;
-}
-
-// One digest row per group: its count, the run worth naming and, when there is none, why.
-export function digest({ runs, records = {}, loading = false, capped = false, publishModes = null }) {
-  const counts = groupCounts({ runs, records, loading, capped, publishModes });
-  const waiting = loading && !runs.length;
-  return GROUPS.map((meta) => {
-    const run = waiting ? null : leadRun(meta.id, runs, records);
-    // A fix that was only rehearsed must not read as delivered.
-    const delivery = run && (meta.id === "safety" || meta.id === "review") ? deliveries([run], records)[0] : null;
-    const note = delivery && (meta.id === "safety" || delivery.dry) ? deliveryNote(delivery) : "";
-    const unknown = meta.id === "safety" && runs.length && counts.safety == null;
-    const quiet = waiting ? "Loading runs…" : run ? "" : unknown ? "Not all run records are loaded yet" : meta.empty;
-    return { ...meta, count: counts[meta.id], run, note, quiet, ignis: meta.id === "progress" && inIgnis(records[run?.run_id]) };
-  });
-}
-
 // Sidebar badges are narrow, so thousands are shortened; the tooltip keeps the exact figure.
 export function shortCount(count) {
   const value = parseInt(count, 10);
@@ -119,17 +95,129 @@ export const symbol = (name) => `<svg class="ph" viewBox="0 0 256 256" aria-hidd
 // Ignis keeps its own logo wherever its work is named.
 export const groupIcon = (meta) => (meta.icon === "ignis" ? IGNIS : symbol(meta.icon));
 
-// A row is one button for its group, with the named run as a second button on top.
-export function digestMarkup(rows, { badge, describe }) {
-  return `<ul class="digest">${rows.map((row) => {
-    const name = row.run ? `${row.run.repository.owner}/${row.run.repository.name}` : "";
-    const lead = row.ignis ? `<span class="digest-ignis">${IGNIS}In Ignis</span>` : row.run ? badge(row.run.status) : "";
-    const line = row.run
-      ? `<button type="button" class="digest-run" data-open-run="${esc(row.run.run_id)}" data-run-group="${row.id}" title="Open ${esc(name)}">${lead}<strong><span class="digest-owner">${esc(row.run.repository.owner)}/</span>${esc(row.run.repository.name)}</strong><span>${esc(row.note || describe(row.run))}</span></button>`
-      : `<span class="digest-quiet">${esc(row.quiet)}</span>`;
-    const count = row.count == null ? "unavailable" : row.count;
-    return `<li class="digest-row ${row.count && row.count !== "0" ? "" : "empty"}" data-digest="${row.id}"><button type="button" class="digest-open" data-open-view="${row.id}" aria-label="${esc(row.title)}, ${esc(count)}"></button><span class="card-icon">${groupIcon(row)}</span><span class="digest-title">${esc(row.title)}</span>${line}<span class="digest-count" aria-hidden="true">${row.count == null ? "–" : esc(row.count)}</span></li>`;
-  }).join("")}</ul>`;
+// --- Overview page: three short run lists and the History feed ---------------------
+
+export const LIST_ROWS = 4;
+export const LISTS = [
+  { id: "review", title: "Fixes ready for you", empty: "No fixes waiting for review" },
+  { id: "progress", title: "Ignis working", empty: "Nothing is running", mark: IGNIS },
+  { id: "attention", title: "Needs attention", empty: "Nothing needs you right now" },
+];
+
+const STAGES = { ingest: "Reading the alert", evidence: "Collecting evidence", diagnose: "Diagnosing", reproduce: "Reproducing in sandbox", localize: "Locating the fault", patch: "Writing the patch", validate: "Validating in sandbox", publish_or_escalate: "Preparing delivery" };
+export const stageName = (run, record) => (run.status === "pending" ? "Waiting to start" : STAGES[record?.current_node] || "Running");
+
+const words = (value) => String(value || "").replaceAll("_", " ").replace(/^\w/, (char) => char.toUpperCase());
+const repoName = (run) => `${run.repository?.owner}/${run.repository?.name}`;
+
+// History sentences have no room for a very long repository: keep how the owner starts and
+// both ends of the name. The full name stays in the tooltip.
+export function shortRepo(full) {
+  if (full.length <= 36) return full;
+  const [owner, ...rest] = full.split("/");
+  const name = rest.join("/");
+  const head = owner.length > 13 ? `${owner.slice(0, 12)}…` : owner;
+  return `${head}/${name.length > 24 ? `${name.slice(0, 11)}…${name.slice(-11)}` : name}`;
+}
+
+function listRow(id, run, record, ago) {
+  const failure = run.failure_class ? words(run.failure_class) : "No failure class yet";
+  let mark = symbol("git-pull-request"), detail = failure, pill = `<span class="ov-pill primary">Review your fix</span>`;
+  if (id === "review") {
+    const delivery = record && deliveries([run], { [run.run_id]: record })[0];
+    if (delivery && (delivery.dry || delivery.failed)) detail = `${deliveryNote(delivery)} · ${failure}`;
+  } else if (id === "progress") {
+    mark = inIgnis(record) ? IGNIS : symbol(run.status === "pending" ? "clock-counter-clockwise" : "magnifying-glass");
+    pill = `<span class="ov-pill">${stageName(run, record)}</span>`;
+  } else {
+    const reason = run.terminal_reason || record?.terminal_reason;
+    mark = symbol("warning");
+    detail = `${reason ? words(reason) : "No reason recorded"} · ${failure}`;
+    pill = `<span class="ov-pill ${run.status === "failed_closed" ? "risk" : "attention"}">${run.status === "failed_closed" ? "Failed closed" : "Escalated"}</span>`;
+  }
+  const name = repoName(run);
+  return `<li><button type="button" class="ov-row" data-open-run="${esc(run.run_id)}" data-run-group="${id}"><span class="ov-icon ${id}">${mark}</span><span class="ov-text"><strong title="${esc(name)}"><span>${esc(run.repository?.owner)}/</span><b>${esc(run.repository?.name)}</b></strong><span title="${esc(detail)}">${esc(detail)}</span></span><time datetime="${esc(run.updated_at)}">${esc(ago(run.updated_at))}</time>${pill}</button></li>`;
+}
+
+const skeleton = (count, classes) => `<ul class="${classes}" aria-hidden="true">${"<li><span class=\"ov-skeleton\"></span></li>".repeat(count)}</ul>`;
+
+export function listsMarkup({ runs, records = {}, loading = false, ago }) {
+  const waiting = loading && !runs.length;
+  return LISTS.map((list) => {
+    const found = groupRuns(list.id, runs, records);
+    const all = !waiting && found.length ? `<button type="button" class="ov-all" data-open-view="${list.id}" aria-label="See all ${found.length} in ${esc(group(list.id).title)}">See all ${found.length}</button>` : "";
+    const body = waiting ? skeleton(2, "ov-rows")
+      : found.length ? `<ul class="ov-rows">${found.slice(0, LIST_ROWS).map((run) => listRow(list.id, run, records[run.run_id], ago)).join("")}</ul>`
+      : `<p class="ov-quiet">${list.empty}</p>`;
+    return `<section class="ov-list" data-list="${list.id}" aria-labelledby="list-${list.id}"><header><h2 id="list-${list.id}">${list.mark || ""}${list.title}</h2>${all}</header>${body}</section>`;
+  }).join("");
+}
+
+// One audit event as a sentence, or null for bookkeeping nobody needs to read.
+// A replayed recording never reads as Ignis having run anything.
+function narrate({ node, event }, record, name) {
+  const replay = record?.sandbox_mode === "recorded_stub" || event === "recorded_stub";
+  const key = `${node}.${event}`;
+  if (key === "ingest.accepted" || key === "ingest.normalized") return [`Failure picked up on ${name}`, "magnifying-glass"];
+  if (key === "evidence.collected") return [`Evidence collected for ${name}`, "stack"];
+  if (key === "diagnose.selected" || key === "diagnose.ranked") return [`Likely cause found for ${name}`, "crosshair"];
+  if (key === "diagnose.human_review") return [`Diagnosis asked for a person on ${name}`, "warning", "attention"];
+  if (node === "reproduce" && ["reproduced", "observed", "recorded_stub"].includes(event)) {
+    if (replay) return [`Recorded reproduction replayed for ${name}`, "arrow-counter-clockwise"];
+    return [record?.reproduction_result?.reproduced === false ? "Ignis could not reproduce the failure" : "Ignis reproduced the failure in a sandbox", "ignis"];
+  }
+  if (key === "localize.ranked" || key === "localize.completed") return [`Fault located in ${name}`, "file-code"];
+  if (key === "patch.proposed" || key === "patch.policy_allowed") return [`Patch written for ${name}`, "file-code"];
+  if (key === "patch.policy_denied" || key === "patch.policy_rejected") return [`Policy rejected a patch for ${name}`, "shield-check", "attention"];
+  if (key === "patch.refused") return [`Raphael declined to patch ${name}`, "shield-check", "attention"];
+  if (key === "validate.passed" || key === "validate.repeatability_passed") return replay ? [`Fix checked against a recording for ${name}`, "check", "verified"] : ["Ignis validated the fix in a sandbox", "ignis", "verified"];
+  if (key === "validate.failed") return replay ? [`Fix failed its recorded check for ${name}`, "warning", "risk"] : ["The fix did not pass validation in Ignis", "ignis", "risk"];
+  if (key === "interface.feedback") return [`Verdict recorded on ${name}`, "check"];
+  return null;
+}
+
+function statusLine(run, record, name) {
+  const dry = record && deliveries([run], { [run.run_id]: record })[0]?.dry;
+  const lines = {
+    success_draft_pr_ready: [`Draft PR ready for ${name}`, "git-pull-request", "verified"],
+    success_fix_proposed: [dry ? `Fix prepared for ${name}, nothing posted` : `Fix proposed for ${name}`, "git-pull-request", "verified"],
+    escalated: [`${name} handed to a person`, "warning", "attention"],
+    failed_closed: [`Raphael stopped safely on ${name}`, "shield-check", "risk"],
+    cancelled: [`Run for ${name} cancelled`, "minus"],
+  };
+  if (lines[run.status]) return { at: run.updated_at, line: lines[run.status] };
+  if (record?.audit_events?.length) return null;
+  return { at: run.created_at, line: [run.status === "pending" ? `${name} is waiting to start` : `Investigation started on ${name}`, "clock-counter-clockwise"] };
+}
+
+// Newest first: where each run stands now, plus the steps its audit trail records.
+export function storyFeed(runs, records = {}, limit = 14) {
+  return runs.flatMap((run) => {
+    const record = records[run.run_id];
+    const name = shortRepo(repoName(run));
+    const status = statusLine(run, record, name);
+    const events = [...(record?.audit_events || [])].reverse().map((event) => ({ at: event.at, line: narrate(event, record, name) }));
+    return [status, ...events].filter((item) => item?.line && !Number.isNaN(Date.parse(item.at)))
+      .map(({ at, line: [text, mark, tone = ""] }) => ({ at, text, mark, tone, run_id: run.run_id, name, full: repoName(run) }));
+  }).sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, limit);
+}
+
+// The group a run opens in from the feed.
+export const groupOf = (run) => GROUPS.find((item) => item.statuses?.includes(run?.status))?.id || "recent";
+
+export function feedMarkup(items, { runs = [], loading = false } = {}) {
+  if (loading) return skeleton(6, "feed");
+  if (!items.length) return `<p class="ov-quiet">Nothing has happened yet</p>`;
+  const clock = new Intl.DateTimeFormat("en", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  const day = new Intl.DateTimeFormat("en", { month: "short", day: "numeric" });
+  const byId = new Map(runs.map((run) => [run.run_id, run]));
+  let last = "";
+  return `<ol class="feed">${items.map((item) => {
+    const date = new Date(item.at);
+    const heading = day.format(date) === last ? "" : `<li class="feed-day">${(last = day.format(date))}</li>`;
+    const repo = item.text.includes(item.name) ? "" : `<span class="feed-repo">${esc(item.name)}</span>`;
+    return `${heading}<li><button type="button" class="feed-item" title="${esc(item.full)}" data-open-run="${esc(item.run_id)}" data-run-group="${groupOf(byId.get(item.run_id))}"><span class="feed-icon ${item.tone}">${item.mark === "ignis" ? IGNIS : symbol(item.mark)}</span><span class="feed-text"><time datetime="${esc(item.at)}">${clock.format(date)}</time> ${esc(item.text)}${repo}</span></button></li>`;
+  }).join("")}</ol>`;
 }
 
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" }[char]));
