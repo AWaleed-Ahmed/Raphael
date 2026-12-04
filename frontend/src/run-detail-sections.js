@@ -289,10 +289,10 @@ function publishSection(run) {
   const isIssue = pub.delivery === "issue_snippet";
   const prNumber = pub.pull_request_number || run.pull_request_number;
   const target = dry
-    ? (pub.html_compare_url || prUrl ? `<a class="outline-button small" href="${esc(pub.html_compare_url || prUrl)}" target="_blank" rel="noreferrer">Preview compare (no PR opened)</a>` : "")
+    ? (pub.html_compare_url || prUrl ? `<a class="outline-button small" href="${esc(pub.html_compare_url || prUrl)}" target="_blank" rel="noreferrer">Preview the fix (no PR opened)</a>` : "")
     : isIssue
-      ? (pub.issue_comment_url || run.issue_comment_url ? `<a class="outline-button small" href="${esc(pub.issue_comment_url || run.issue_comment_url)}" target="_blank" rel="noreferrer">Open issue comment</a>` : "")
-      : prUrl ? `<a class="outline-button small" href="${esc(prUrl)}" target="_blank" rel="noreferrer">Open PR${prNumber ? ` #${esc(prNumber)}` : ""}</a>` : "";
+      ? (pub.issue_comment_url || run.issue_comment_url ? `<a class="outline-button small" href="${esc(pub.issue_comment_url || run.issue_comment_url)}" target="_blank" rel="noreferrer">Read the posted fix</a>` : "")
+      : prUrl ? `<a class="outline-button small" href="${esc(prUrl)}" target="_blank" rel="noreferrer">Review your fix${prNumber ? ` · #${esc(prNumber)}` : ""}</a>` : "";
   const banner = dry
     ? `<div class="rd-banner warn"><strong>Dry run: nothing was published to GitHub</strong><p>${esc(pub.message || "The PR was prepared but no GitHub mutation happened.")}</p></div>`
     : `<div class="rd-banner ${pub.ok === false ? "bad" : "good"}"><strong>${pub.ok === false ? "Publish failed" : isIssue ? "Fix snippet posted" : pub.draft ? "Draft PR opened" : "Pull request opened"}</strong>${pub.message ? `<p>${esc(pub.message)}</p>` : ""}</div>`;

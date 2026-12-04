@@ -45,7 +45,7 @@ test("run detail sections render contract fields and skip empty ones", async () 
   assert.ok(!html.includes(">Errors<"));
 
   const live = renderRunSections({ status: "escalated", publish: { mode: "live", ok: true, delivery: "draft_pr", draft: true, pull_request_url: "https://github.com/o/r/pull/7", pull_request_number: 7 }, escalation_report: { reason_code: "low_confidence", recommended_next_checks: ["<b>check</b>"] } });
-  assert.ok(live.includes("Open PR #7"));
+  assert.ok(live.includes("Review your fix · #7"));
   assert.ok(!live.includes("Dry run"));
   assert.ok(live.indexOf("Escalation report") < live.indexOf("Delivery"));
   assert.ok(live.includes("&lt;b&gt;check&lt;/b&gt;"));
