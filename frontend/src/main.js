@@ -6,6 +6,7 @@ import { createTooltips, loadCollapsed, saveCollapsed } from "./sidebar.js";
 import { createProfileMenu, demoMetrics } from "./profile-menu.js";
 import { feedMarkup, listsMarkup, LISTS, LIST_ROWS, storyFeed, GROUPS, deliveries, deliveryFacts, deliveryNote, group, groupRuns, groupCounts, groupIcon, inIgnis, parseView, shortCount, symbol, viewHash } from "./overview.js";
 import { autoRange, demoHistory, healthBody, healthCard, healthSeries, mountHealth, RANGES } from "./deploy-health.js";
+import { playSampleRun } from "./sample-run.js";
 import { DEMO_IDENTITY, TENANT_KEY, applyTenantSwitch, identityView, pickTenant, roleAllows, userInitials } from "./session.js";
 
 const API_BASE = (import.meta.env.VITE_RAPHAEL_API_URL || "").replace(/\/$/, "");
@@ -414,6 +415,12 @@ function setRange(button, animate) {
   mountChart();
 }
 
+function watchSampleRun() {
+  const sample = mockRuns[1];
+  const open = state.demoMode ? () => openRun({ dataset: { openRun: sample.run_id, runGroup: "review" } }, true) : null;
+  playSampleRun(sample, mockDetails[sample.run_id], { onOpen: open, returnFocus: () => document.querySelector("#profile-trigger-side") });
+}
+
 // A group's own view: its runs beside the selected run's detail, with a way back.
 function groupView(id, records, selected) {
   const meta = group(id);
@@ -766,8 +773,7 @@ const profileMenu = createProfileMenu({
   icons: { profile: icon("user"), usage: icon("chart"), personalize: icon("sliders"), settings: icon("settings"), help: icon("help"), logOut: icon("logout") },
   usage: usageData,
   onOpen: loadMetrics,
-  // No settings page exists yet, so say so instead of doing nothing.
-  onSettings: () => { state.toast = { kind: "error", message: "Settings has no page yet" }; render(); document.querySelector("#profile-trigger-side")?.focus(); },
+  onSampleRun: watchSampleRun,
 });
 render();
 // Live mode: fetch real runs immediately instead of waiting for a manual refresh.

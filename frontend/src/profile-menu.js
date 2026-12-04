@@ -32,12 +32,12 @@ export function profileHeadMarkup(user) {
 export function profileMenuMarkup({ user, signOut, icons }) {
   const logOut = signOut ? `<form method="post" action="/auth/logout/">${action(icons.logOut, "Log out", "", "submit")}</form>` : action(icons.logOut, "Log out");
   return `${profileHeadMarkup(user)}
-    <div class="profile-actions">${action(icons.profile, "Profile")}${action(icons.usage, "Usage", 'data-profile-usage aria-expanded="false" aria-controls="profile-usage"')}<div class="profile-usage" id="profile-usage" data-usage hidden></div>${action(icons.personalize, "Personalization")}${action(icons.settings, "Settings", "data-profile-settings")}</div>
+    <div class="profile-actions">${action(icons.profile, "Profile")}${action(icons.usage, "Usage", 'data-profile-usage aria-expanded="false" aria-controls="profile-usage"')}<div class="profile-usage" id="profile-usage" data-usage hidden></div>${action(icons.personalize, "Personalization")}${action(icons.settings, "Settings", 'data-profile-settings aria-expanded="false" aria-controls="profile-settings"')}<div class="profile-usage" id="profile-settings" data-settings hidden><button type="button" class="profile-sample" data-sample-run>Watch a sample run</button></div></div>
     <div class="profile-actions">${action(icons.help, "Help")}${logOut}</div>`;
 }
 
 // Triggers carry popovertarget, so the browser handles toggle, outside click and Escape.
-export function createProfileMenu({ user, signOut, icons, usage, onOpen, onSettings }) {
+export function createProfileMenu({ user, signOut, icons, usage, onOpen, onSampleRun }) {
   const menu = document.createElement("div");
   menu.id = POPOVER_ID;
   menu.className = "profile-menu";
@@ -89,9 +89,11 @@ export function createProfileMenu({ user, signOut, icons, usage, onOpen, onSetti
     place();
   }
 
-  function showUsage(show) {
-    menu.querySelector("[data-usage]").hidden = !show;
-    menu.querySelector("[data-profile-usage]").setAttribute("aria-expanded", String(show));
+  // Usage and Settings open in place under their own row.
+  function reveal(name, show) {
+    const toggle = menu.querySelector(`[data-profile-${name}]`);
+    menu.querySelector(`#${toggle.getAttribute("aria-controls")}`).hidden = !show;
+    toggle.setAttribute("aria-expanded", String(show));
     if (isOpen()) place();
   }
 
@@ -111,7 +113,8 @@ export function createProfileMenu({ user, signOut, icons, usage, onOpen, onSetti
   menu.addEventListener("toggle", (event) => {
     if (event.newState === "open") {
       sync();
-      showUsage(false);
+      reveal("usage", false);
+      reveal("settings", false);
       menu.scrollTop = 0;
       menu.focus({ preventScroll: true });
       onOpen();
@@ -120,9 +123,11 @@ export function createProfileMenu({ user, signOut, icons, usage, onOpen, onSetti
       if (focusWasInside) anchor()?.focus({ preventScroll: true });
     }
   });
-  // Cleared after hidePopover, whose beforetoggle runs first: focus then stays on Settings.
-  menu.querySelector("[data-profile-settings]").addEventListener("click", () => { menu.hidePopover(); focusWasInside = false; onSettings(); });
-  menu.querySelector("[data-profile-usage]").addEventListener("click", () => showUsage(menu.querySelector("[data-usage]").hidden));
+  for (const name of ["usage", "settings"]) {
+    menu.querySelector(`[data-profile-${name}]`).addEventListener("click", (event) => reveal(name, event.currentTarget.getAttribute("aria-expanded") !== "true"));
+  }
+  // Cleared after hidePopover, whose beforetoggle runs first: focus then moves to the dialog.
+  menu.querySelector("[data-sample-run]").addEventListener("click", () => { menu.hidePopover(); focusWasInside = false; onSampleRun(); });
   window.addEventListener("resize", () => { if (isOpen()) { if (anchor()?.offsetParent) place(); else menu.hidePopover(); } });
   document.addEventListener("scroll", (event) => { if (isOpen() && event.target !== menu) place(); }, true);
 
