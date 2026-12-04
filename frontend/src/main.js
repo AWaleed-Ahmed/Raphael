@@ -511,7 +511,6 @@ function render() {
   const records = loadedRecords();
   keepSelectionInView(view, records);
   const selected = view === "overview" ? null : selectedDetail();
-  const m = metrics();
   const user = currentUser();
   const entering = view !== renderedView;
   const scrolled = [".sidebar", ".main-content", ...(renderedDetail === state.selectedRunId ? [".detail-card"] : [])].map((selector) => [selector, document.querySelector(selector)?.scrollTop || 0]);
@@ -522,7 +521,7 @@ function render() {
       <aside class="sidebar" id="sidebar">
         <div class="brand"><img class="brand-mark" src="/brands/raphael-white.svg" alt="" aria-hidden="true"><div class="brand-text"><strong>raphael</strong><span>deployment intelligence</span></div><button type="button" class="icon-button sidebar-toggle" id="sidebar-toggle" aria-label="Toggle sidebar" aria-controls="sidebar" aria-expanded="${!state.sidebarCollapsed}" data-tip="${toggleTip()}" data-tip-always>${icon("sidebar")}</button></div>
         ${workspaceSwitcher()}
-        <nav class="nav"><div class="nav-label">Workspace</div>${overviewNav(view, records)}${navItem("Incidents", "activity", `${m.attention}`)}${navItem("Deployments", "layers")}${navItem("Integrations", "plug")}</nav>
+        <nav class="nav"><div class="nav-label">Workspace</div>${overviewNav(view, records)}${navItem("Integrations", "plug")}</nav>
         <div class="sidebar-footer"><button type="button" class="user-row" id="profile-trigger-side" popovertarget="profile-menu" aria-haspopup="dialog" aria-expanded="false" aria-label="Profile: ${esc(user.name)}" data-tip="${esc(user.name)}"><span class="user-avatar" aria-hidden="true">${esc(user.initials)}</span><span class="user-text"><strong>${esc(user.name)}</strong><span title="${esc([user.role, user.session].filter(Boolean).join(" · "))}">${esc(user.role)}</span></span><span class="chevron" aria-hidden="true">⌄</span></button></div>
       </aside>
       <main class="main-content ${state.noInstallation ? "no-installation" : ""}" tabindex="-1">
