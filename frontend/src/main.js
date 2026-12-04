@@ -4,7 +4,7 @@ import { renderRunSections } from "./run-detail-sections.js";
 import "./run-detail.css";
 import { createTooltips, loadCollapsed, saveCollapsed } from "./sidebar.js";
 import { createProfileMenu, demoMetrics } from "./profile-menu.js";
-import { GROUPS, deliveries, deliveryFacts, deliveryNote, group, groupRuns, groupCounts, groupIcon, inIgnis, parseView, shortCount, symbol, viewHash } from "./overview.js";
+import { digest, digestMarkup, GROUPS, deliveries, deliveryFacts, deliveryNote, group, groupRuns, groupCounts, groupIcon, inIgnis, parseView, shortCount, symbol, viewHash } from "./overview.js";
 import { DEMO_IDENTITY, TENANT_KEY, applyTenantSwitch, identityView, pickTenant, roleAllows, userInitials } from "./session.js";
 
 const API_BASE = (import.meta.env.VITE_RAPHAEL_API_URL || "").replace(/\/$/, "");
@@ -330,8 +330,8 @@ function metrics() {
 let renderedView = parseView(window.location.hash);
 let renderedDetail = null;
 
-const STACKED_ROWS = 20;
-const viewTitle = (view) => (view === "all" ? "Overview" : group(view).title);
+const GROUP_ROWS = 20;
+const viewTitle = (view) => (view === "overview" ? "Overview" : group(view).title);
 
 // Full run records the console already holds: the samples, or those fetched for the detail panel.
 function loadedRecords() {
@@ -343,33 +343,38 @@ function loadedRecords() {
 
 // Inside one group the detail panel follows that group's runs.
 function keepSelectionInView(view, records) {
-  if (["all", "recent"].includes(view)) return;
+  if (["overview", "recent"].includes(view)) return;
   const runs = groupRuns(view, state.runs, records);
   if (runs.length && !runs.some((run) => run.run_id === state.selectedRunId)) state.selectedRunId = runs[0].run_id;
 }
 
-// Overview stacks every group; a group's own view shows just that one, with a way back.
-function sectionsView(view, records, selected) {
-  const all = view === "all";
-  const shown = all ? GROUPS.map((item) => item.id) : [view];
-  const hasRuns = state.loading || (all || view === "recent" ? state.runs.length : groupRuns(view, state.runs, records).length);
-  const head = all
-    ? `<div class="welcome-row"><div><h1 tabindex="-1">Good morning${state.me ? `, ${esc(state.me.github_login)}` : ""}</h1><p class="lede">Here’s what Raphael is watching across your deployments.</p></div>${investigateButton()}</div>${demoBanner()}`
-    : `<div class="view-head"><div><button type="button" class="back-button" data-open-view="all">${symbol("arrow-left")}Back to Overview</button><h1 tabindex="-1">${viewTitle(view)}</h1><p class="lede">${group(view).about}</p></div>${investigateButton()}</div>`;
-  return `${head}${cappedNote()}
-    <div class="content-grid ${hasRuns ? "" : "no-detail"}"><div class="group-column">${shown.map((id) => groupSection(id, records, all)).join("")}</div>${hasRuns ? `<aside class="detail-card" aria-label="Run detail">${detailPanel(selected)}</aside>` : ""}</div>`;
+// The Overview is a digest: a greeting and one line per group.
+function overviewView(records) {
+  const rows = digest({ runs: state.runs, records, loading: state.loading, capped: isCapped(), publishModes: publishModes() });
+  return `<div class="welcome-row"><div><h1 tabindex="-1">Good morning${state.me ? `, ${esc(state.me.github_login)}` : ""}</h1><p class="lede">Here’s what Raphael is watching across your deployments.</p></div>${investigateButton()}</div>
+    ${demoBanner()}
+    ${digestMarkup(rows, { badge: statusBadge, describe: (run) => `${run.failure_class ? label(run.failure_class) : "No failure detected"} · ${relativeDate(run.updated_at)}` })}
+    ${cappedNote()}`;
 }
 
-function groupSection(id, records, headed) {
+// A group's own view: its runs beside the selected run's detail, with a way back.
+function groupView(id, records, selected) {
+  const meta = group(id);
+  const hasRuns = state.loading || (id === "recent" ? state.runs.length : groupRuns(id, state.runs, records).length);
+  return `<div class="view-head"><div><button type="button" class="back-button" data-open-view="overview">${symbol("arrow-left")}Back to Overview</button><h1 tabindex="-1">${meta.title}</h1><p class="lede">${meta.about}</p></div>${investigateButton()}</div>${cappedNote()}
+    <div class="content-grid ${hasRuns ? "" : "no-detail"}"><div class="group-column">${groupSection(id, records)}</div>${hasRuns ? `<aside class="detail-card" aria-label="Run detail">${detailPanel(selected)}</aside>` : ""}</div>`;
+}
+
+function groupSection(id, records) {
   const meta = group(id);
   const runs = groupRuns(id, state.runs, records);
-  const heading = headed ? `<div class="section-heading"><span class="card-icon">${groupIcon(meta)}</span><h2 id="heading-${id}"><button type="button" class="heading-button" data-open-view="${id}">${meta.title}${symbol("arrow-right")}</button></h2>${id === "safety" ? "" : `<span class="section-count">${runs.length}</span>`}</div>` : "";
+  const listed = id === "recent" ? filteredRuns() : runs;
+  // A long group stops at the cap, unless the run being read sits below it.
+  const limit = state.showAll || listed.findIndex((run) => run.run_id === state.selectedRunId) >= GROUP_ROWS ? Infinity : GROUP_ROWS;
+  const more = listed.length > limit ? `<button type="button" class="more-button" data-action="show-all">Show all ${listed.length}</button>` : "";
   const row = (run) => runRow(run, inIgnis(records[run.run_id]) ? `${IGNIS_MARK}In the Ignis sandbox` : "");
-  // Stacked with the other groups, a long list stops early and links to its own view.
-  const limit = headed ? STACKED_ROWS : Infinity;
-  const more = (count) => (count > limit ? `<button type="button" class="more-button" data-open-view="${id}">Show all ${count}</button>` : "");
-  const body = id === "recent" ? recentCard(limit) + more(filteredRuns().length) : id === "safety" ? safetyCard(records, limit) + more(runs.length) : `<div class="runs-card">${runs.length ? runs.slice(0, limit).map(row).join("") : emptyRuns(state.loading ? "Loading runs…" : meta.empty)}</div>${more(runs.length)}`;
-  return `<section class="group-section" data-group="${id}" ${headed ? `aria-labelledby="heading-${id}"` : `aria-label="${meta.title}"`}>${heading}${body}</section>`;
+  const body = id === "recent" ? recentCard(limit) : id === "safety" ? safetyCard(records, limit) : `<div class="runs-card">${runs.length ? runs.slice(0, limit).map(row).join("") : emptyRuns(state.loading ? "Loading runs…" : meta.empty)}</div>`;
+  return `<section class="group-section" data-group="${id}" aria-label="${meta.title}">${body}${more}</section>`;
 }
 
 const emptyRuns = (title, hint = "") => `<div class="empty-state"><strong>${title}</strong>${hint ? `<span>${hint}</span>` : ""}</div>`;
@@ -409,12 +414,25 @@ window.addEventListener("hashchange", () => {
   // Replacing the shell drops focus; someone navigating from the sidebar stays there.
   const fromNav = Boolean(document.activeElement?.closest(".nav"));
   state.view = next;
+  state.showAll = false;
   render();
   state.animateView = false;
   document.querySelector(".main-content").scrollTop = 0;
   const target = fromNav ? document.querySelector(`.nav [data-open-view="${next}"]`) : document.querySelector(".view-head h1, .welcome-row h1");
   target?.focus({ preventScroll: true });
+  // Opened for one run: on one column its detail is below the list, so bring it up.
+  if (state.revealRun && window.matchMedia("(max-width: 1100px)").matches) document.querySelector(".detail-card")?.scrollIntoView({ block: "start" });
+  state.revealRun = false;
 });
+
+// The run named in a digest row opens in its group, with nothing filtering it out.
+function openRun(button, animate) {
+  state.selectedRunId = button.dataset.openRun;
+  state.filter = "all";
+  state.query = "";
+  state.revealRun = true;
+  openView(button.dataset.runGroup, animate);
+}
 
 function selectRun(row) {
   const section = row.closest("[data-group]")?.dataset.group;
@@ -429,7 +447,7 @@ function render() {
   const view = state.view;
   const records = loadedRecords();
   keepSelectionInView(view, records);
-  const selected = selectedDetail();
+  const selected = view === "overview" ? null : selectedDetail();
   const m = metrics();
   const user = currentUser();
   const entering = view !== renderedView;
@@ -444,9 +462,9 @@ function render() {
         <div class="sidebar-footer"><button type="button" class="user-row" id="profile-trigger-side" popovertarget="profile-menu" aria-haspopup="dialog" aria-expanded="false" aria-label="Profile: ${esc(user.name)}" data-tip="${esc(user.name)}"><span class="user-avatar" aria-hidden="true">${esc(user.initials)}</span><span class="user-text"><strong>${esc(user.name)}</strong><span title="${esc([user.role, user.session].filter(Boolean).join(" · "))}">${esc(user.role)}</span></span><span class="chevron" aria-hidden="true">⌄</span></button></div>
       </aside>
       <main class="main-content ${state.noInstallation ? "no-installation" : ""}" tabindex="-1">
-        <header class="topbar"><div class="breadcrumbs"><span>Workspace</span><b>/</b>${view === "all" ? "<strong>Overview</strong>" : `<span>Overview</span><b>/</b><strong>${viewTitle(view)}</strong>`}</div><div class="topbar-actions">${state.demoMode ? "" : `<div class="connection-pill"><span></span>Agent connected</div>`}<button class="icon-button" title="Refresh" data-action="refresh">${icon("refresh")}</button><button type="button" class="topbar-avatar" id="profile-trigger-top" popovertarget="profile-menu" data-placement="below" aria-haspopup="dialog" aria-expanded="false" aria-label="Profile: ${esc(user.name)}">${esc(user.initials)}</button></div></header>
+        <header class="topbar"><div class="breadcrumbs"><span>Workspace</span><b>/</b>${view === "overview" ? "<strong>Overview</strong>" : `<span>Overview</span><b>/</b><strong>${viewTitle(view)}</strong>`}</div><div class="topbar-actions">${state.demoMode ? "" : `<div class="connection-pill"><span></span>Agent connected</div>`}<button class="icon-button" title="Refresh" data-action="refresh">${icon("refresh")}</button><button type="button" class="topbar-avatar" id="profile-trigger-top" popovertarget="profile-menu" data-placement="below" aria-haspopup="dialog" aria-expanded="false" aria-label="Profile: ${esc(user.name)}">${esc(user.initials)}</button></div></header>
         ${state.noInstallation ? installScreen() : ""}<section class="page-content">
-          <div class="overview-view ${entering && state.animateView ? "view-enter" : ""}">${sectionsView(view, records, selected)}</div>
+          <div class="overview-view ${entering && state.animateView ? "view-enter" : ""}">${view === "overview" ? overviewView(records) : groupView(view, records, selected)}</div>
         </section>
       </main>
     </div>
@@ -517,7 +535,7 @@ function navItem(text, iconName, count = "") { return `<button type="button" cla
 function overviewNav(view, records) {
   const counts = groupCounts({ runs: state.runs, records, loading: state.loading, capped: isCapped(), publishModes: publishModes() });
   const item = (id, text, mark, count, classes = "") => `<button type="button" class="nav-item ${classes} ${view === id ? "active" : ""}" data-open-view="${id}" ${view === id ? `aria-current="page"` : ""} data-tip="${text}${count ? ` · ${count}` : ""}" aria-label="${text}${count ? `, ${count}` : ""}">${mark}<span>${text}</span>${count ? `<em class="${count === "0" ? "zero" : ""}">${shortCount(count)}</em>` : ""}</button>`;
-  return `${item("all", "Overview", icon("grid"), null, view === "all" ? "" : "parent")}<div class="nav-sub" role="group" aria-label="Overview groups">${GROUPS.map((meta) => item(meta.id, meta.title, groupIcon(meta), counts[meta.id], "nav-child")).join("")}</div>`;
+  return `${item("overview", "Overview", icon("grid"), null, view === "overview" ? "" : "parent")}<div class="nav-sub" role="group" aria-label="Overview groups">${GROUPS.map((meta) => item(meta.id, meta.title, groupIcon(meta), counts[meta.id], "nav-child")).join("")}</div>`;
 }
 function filterTab(value, text, count) { return `<button class="filter-tab ${state.filter === value ? "active" : ""}" data-filter="${value}">${text}<span>${count}</span></button>`; }
 
@@ -541,6 +559,7 @@ function deliveryBlock(run) {
 function bindEvents() {
   document.querySelector("#sidebar-toggle")?.addEventListener("click", (event) => toggleSidebar(event.currentTarget));
   document.querySelectorAll("[data-run-id]").forEach((el) => el.addEventListener("click", () => selectRun(el)));
+  document.querySelectorAll("[data-open-run]").forEach((el) => el.addEventListener("click", (event) => openRun(el, event.detail > 0)));
   document.querySelectorAll("[data-open-view]").forEach((el) => el.addEventListener("click", (event) => openView(el.dataset.openView, event.detail > 0)));
   document.querySelectorAll("[data-detail-reload]").forEach((el) => el.addEventListener("click", () => { const run = state.runs.find((item) => item.run_id === el.dataset.detailReload); detailCache.load(el.dataset.detailReload, run?.updated_at).then(render); render(); }));
   document.querySelectorAll("[data-filter]").forEach((el) => el.addEventListener("click", () => { state.filter = el.dataset.filter; render(); }));
@@ -552,6 +571,7 @@ function bindEvents() {
 
 async function handleAction(action, runId) {
   if (action === "refresh") return loadRuns();
+  if (action === "show-all") { const shown = document.querySelectorAll(".group-section .run-row").length; state.showAll = true; render(); document.querySelectorAll(".group-section .run-row")[shown]?.focus({ preventScroll: true }); return; }
   if (action === "reload-session") return window.location.reload();
   if (action === "new-run" || action === "connect") return openCreateModal();
   if (!runId) return;

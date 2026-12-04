@@ -14,13 +14,13 @@ export const GROUPS = [
 export const group = (id) => GROUPS.find((item) => item.id === id);
 
 // The open view lives in the URL hash, so reload and the browser's back button keep it.
-// "all" is the Overview itself: every group stacked.
+// "overview" is the digest; anything else is one group.
 export function parseView(hash) {
   const id = /^#overview\/([a-z]+)$/.exec(hash || "")?.[1];
-  return group(id) ? id : "all";
+  return group(id) ? id : "overview";
 }
 
-export const viewHash = (view) => (view === "all" ? "#overview" : `#overview/${view}`);
+export const viewHash = (view) => (view === "overview" ? "#overview" : `#overview/${view}`);
 
 // Ignis (the sandbox executor) is working on this run right now. Only a full record says so.
 export const inIgnis = (record) => record?.status === "running" && ["reproduce", "validate"].includes(record.current_node);
@@ -76,11 +76,35 @@ export function groupCounts({ runs, records = {}, loading = false, capped = fals
   return Object.fromEntries(GROUPS.map(({ id }) => {
     if (waiting) return [id, null];
     if (id === "safety") {
-      const complete = publishModes || (runs.length && runs.every((run) => records[run.run_id]));
-      return [id, complete ? String(deliveryFacts(runs, records, publishModes).total) : null];
+      const complete = publishModes || runs.every((run) => records[run.run_id]);
+      return [id, complete ? String(publishModes ? deliveryFacts(runs, records, publishModes).total : deliveries(runs, records).length) : null];
     }
     return [id, `${groupRuns(id, runs, records).length}${capped && id === "recent" ? "+" : ""}`];
   }));
+}
+
+// The run the digest names for a group. Attention is about who has waited longest,
+// escalations first; the other groups lead with their own order.
+export function leadRun(id, runs, records = {}) {
+  const list = groupRuns(id, runs, records);
+  if (id !== "attention") return list[0] || null;
+  const oldest = [...list].reverse();
+  return oldest.find((run) => run.status === "escalated") || oldest[0] || null;
+}
+
+// One digest row per group: its count, the run worth naming and, when there is none, why.
+export function digest({ runs, records = {}, loading = false, capped = false, publishModes = null }) {
+  const counts = groupCounts({ runs, records, loading, capped, publishModes });
+  const waiting = loading && !runs.length;
+  return GROUPS.map((meta) => {
+    const run = waiting ? null : leadRun(meta.id, runs, records);
+    // A fix that was only rehearsed must not read as delivered.
+    const delivery = run && (meta.id === "safety" || meta.id === "review") ? deliveries([run], records)[0] : null;
+    const note = delivery && (meta.id === "safety" || delivery.dry) ? deliveryNote(delivery) : "";
+    const unknown = meta.id === "safety" && runs.length && counts.safety == null;
+    const quiet = waiting ? "Loading runs…" : run ? "" : unknown ? "Not all run records are loaded yet" : meta.empty;
+    return { ...meta, count: counts[meta.id], run, note, quiet, ignis: meta.id === "progress" && inIgnis(records[run?.run_id]) };
+  });
 }
 
 // Sidebar badges are narrow, so thousands are shortened; the tooltip keeps the exact figure.
@@ -94,3 +118,18 @@ export const symbol = (name) => `<svg class="ph" viewBox="0 0 256 256" aria-hidd
 
 // Ignis keeps its own logo wherever its work is named.
 export const groupIcon = (meta) => (meta.icon === "ignis" ? IGNIS : symbol(meta.icon));
+
+// A row is one button for its group, with the named run as a second button on top.
+export function digestMarkup(rows, { badge, describe }) {
+  return `<ul class="digest">${rows.map((row) => {
+    const name = row.run ? `${row.run.repository.owner}/${row.run.repository.name}` : "";
+    const lead = row.ignis ? `<span class="digest-ignis">${IGNIS}In Ignis</span>` : row.run ? badge(row.run.status) : "";
+    const line = row.run
+      ? `<button type="button" class="digest-run" data-open-run="${esc(row.run.run_id)}" data-run-group="${row.id}" title="Open ${esc(name)}">${lead}<strong><span class="digest-owner">${esc(row.run.repository.owner)}/</span>${esc(row.run.repository.name)}</strong><span>${esc(row.note || describe(row.run))}</span></button>`
+      : `<span class="digest-quiet">${esc(row.quiet)}</span>`;
+    const count = row.count == null ? "unavailable" : row.count;
+    return `<li class="digest-row ${row.count && row.count !== "0" ? "" : "empty"}" data-digest="${row.id}"><button type="button" class="digest-open" data-open-view="${row.id}" aria-label="${esc(row.title)}, ${esc(count)}"></button><span class="card-icon">${groupIcon(row)}</span><span class="digest-title">${esc(row.title)}</span>${line}<span class="digest-count" aria-hidden="true">${row.count == null ? "–" : esc(row.count)}</span></li>`;
+  }).join("")}</ul>`;
+}
+
+const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" }[char]));
