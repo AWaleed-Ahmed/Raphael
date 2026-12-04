@@ -7,6 +7,8 @@ import { createProfileMenu, demoMetrics } from "./profile-menu.js";
 import { feedMarkup, listsMarkup, LISTS, LIST_ROWS, storyFeed, GROUPS, deliveries, deliveryFacts, deliveryNote, group, groupRuns, groupCounts, groupIcon, inIgnis, parseView, shortCount, symbol, viewHash } from "./overview.js";
 import { autoRange, demoHistory, healthBody, healthCard, healthSeries, mountHealth, RANGES } from "./deploy-health.js";
 import { playSampleRun } from "./sample-run.js";
+import { createIntegrations } from "./integrations.js";
+import "./integrations.css";
 import { DEMO_IDENTITY, TENANT_KEY, applyTenantSwitch, identityView, pickTenant, roleAllows, userInitials } from "./session.js";
 
 const API_BASE = (import.meta.env.VITE_RAPHAEL_API_URL || "").replace(/\/$/, "");
@@ -227,6 +229,9 @@ const mockDetails = {
   },
 };
 
+// Integrations is a page of its own; every other hash belongs to the Overview and its groups.
+function viewOf(hash) { return hash === "#integrations" ? "integrations" : parseView(hash); }
+
 const state = {
   // Live mode starts empty and loads real runs at startup; demo mode shows the samples.
   runs: API_BASE ? [] : [...mockRuns],
@@ -243,7 +248,7 @@ const state = {
   me: API_BASE ? null : DEMO_IDENTITY,
   tenantId: API_BASE ? "" : DEMO_IDENTITY.tenants[0].tenant_id,
   noInstallation: false,
-  view: parseView(window.location.hash),
+  view: viewOf(window.location.hash),
   // Chart period; null lets the data pick one until the reader does.
   chartRange: null,
   chartTable: false,
@@ -333,11 +338,24 @@ function metrics() {
 }
 
 
-let renderedView = parseView(window.location.hash);
+let renderedView = viewOf(window.location.hash);
 let renderedDetail = null;
 
 const GROUP_ROWS = 20;
 const viewTitle = (view) => (view === "overview" ? "Overview" : group(view).title);
+
+function breadcrumbs(view) {
+  const trail = view === "overview" ? ["Overview"] : view === "integrations" ? ["Integrations"] : ["Overview", viewTitle(view)];
+  const last = trail.pop();
+  return `<span>Workspace</span><b>/</b>${trail.map((text) => `<span>${text}</span><b>/</b>`).join("")}<strong>${last}</strong>`;
+}
+
+function pageView(view, records, selected) {
+  if (view === "overview") return overviewView(records);
+  if (view !== "integrations") return groupView(view, records, selected);
+  // Behind the proxy, live mode falls back to the samples when the core is unreachable: they say nothing about sources.
+  return integrations.view({ runs: state.runs, loading: state.loading, unavailable: Boolean(API_BASE) && state.demoMode, capped: isCapped(), ago: relativeDate });
+}
 
 // Full run records the console already holds: the samples, or those fetched for the detail panel.
 function loadedRecords() {
@@ -349,7 +367,7 @@ function loadedRecords() {
 
 // Inside one group the detail panel follows that group's runs.
 function keepSelectionInView(view, records) {
-  if (["overview", "recent"].includes(view)) return;
+  if (["overview", "recent", "integrations"].includes(view)) return;
   const runs = groupRuns(view, state.runs, records);
   if (runs.length && !runs.some((run) => run.run_id === state.selectedRunId)) state.selectedRunId = runs[0].run_id;
 }
@@ -468,11 +486,11 @@ const investigateButton = () => `<button class="primary-button" data-action="new
 function openView(view, animate) {
   if (view === state.view) { document.querySelector(".main-content").scrollTo({ top: 0 }); return; }
   state.animateView = animate;
-  window.location.hash = viewHash(view);
+  window.location.hash = view === "integrations" ? "#integrations" : viewHash(view);
 }
 
 window.addEventListener("hashchange", () => {
-  const next = parseView(window.location.hash);
+  const next = viewOf(window.location.hash);
   if (next === state.view) return;
   // Replacing the shell drops focus; someone navigating from the sidebar stays there.
   const fromNav = Boolean(document.activeElement?.closest(".nav"));
@@ -510,7 +528,7 @@ function render() {
   const view = state.view;
   const records = loadedRecords();
   keepSelectionInView(view, records);
-  const selected = view === "overview" ? null : selectedDetail();
+  const selected = group(view) ? selectedDetail() : null;
   const user = currentUser();
   const entering = view !== renderedView;
   const scrolled = [".sidebar", ".main-content", ...(renderedDetail === state.selectedRunId ? [".detail-card"] : [])].map((selector) => [selector, document.querySelector(selector)?.scrollTop || 0]);
@@ -521,13 +539,13 @@ function render() {
       <aside class="sidebar" id="sidebar">
         <div class="brand"><img class="brand-mark" src="/brands/raphael-white.svg" alt="" aria-hidden="true"><div class="brand-text"><strong>raphael</strong><span>deployment intelligence</span></div><button type="button" class="icon-button sidebar-toggle" id="sidebar-toggle" aria-label="Toggle sidebar" aria-controls="sidebar" aria-expanded="${!state.sidebarCollapsed}" data-tip="${toggleTip()}" data-tip-always>${icon("sidebar")}</button></div>
         ${workspaceSwitcher()}
-        <nav class="nav"><div class="nav-label">Workspace</div>${overviewNav(view, records)}${navItem("Integrations", "plug")}</nav>
+        <nav class="nav"><div class="nav-label">Workspace</div>${overviewNav(view, records)}${navItem("Integrations", "plug", "", "integrations", view)}</nav>
         <div class="sidebar-footer"><button type="button" class="user-row" id="profile-trigger-side" popovertarget="profile-menu" aria-haspopup="dialog" aria-expanded="false" aria-label="Profile: ${esc(user.name)}" data-tip="${esc(user.name)}"><span class="user-avatar" aria-hidden="true">${esc(user.initials)}</span><span class="user-text"><strong>${esc(user.name)}</strong><span title="${esc([user.role, user.session].filter(Boolean).join(" · "))}">${esc(user.role)}</span></span><span class="chevron" aria-hidden="true">⌄</span></button></div>
       </aside>
       <main class="main-content ${state.noInstallation ? "no-installation" : ""}" tabindex="-1">
-        <header class="topbar"><div class="breadcrumbs"><span>Workspace</span><b>/</b>${view === "overview" ? "<strong>Overview</strong>" : `<span>Overview</span><b>/</b><strong>${viewTitle(view)}</strong>`}</div><div class="topbar-actions">${state.demoMode ? "" : `<div class="connection-pill"><span></span>Agent connected</div>`}<button class="icon-button" title="Refresh" data-action="refresh">${icon("refresh")}</button><button type="button" class="topbar-avatar" id="profile-trigger-top" popovertarget="profile-menu" data-placement="below" aria-haspopup="dialog" aria-expanded="false" aria-label="Profile: ${esc(user.name)}">${esc(user.initials)}</button></div></header>
+        <header class="topbar"><div class="breadcrumbs">${breadcrumbs(view)}</div><div class="topbar-actions">${state.demoMode ? "" : `<div class="connection-pill"><span></span>Agent connected</div>`}<button class="icon-button" title="Refresh" data-action="refresh">${icon("refresh")}</button><button type="button" class="topbar-avatar" id="profile-trigger-top" popovertarget="profile-menu" data-placement="below" aria-haspopup="dialog" aria-expanded="false" aria-label="Profile: ${esc(user.name)}">${esc(user.initials)}</button></div></header>
         ${state.noInstallation ? installScreen() : ""}<section class="page-content">
-          <div class="overview-view ${entering && state.animateView ? "view-enter" : ""}">${view === "overview" ? overviewView(records) : groupView(view, records, selected)}</div>
+          <div class="overview-view ${entering && state.animateView ? "view-enter" : ""}">${pageView(view, records, selected)}</div>
         </section>
       </main>
     </div>
@@ -540,6 +558,7 @@ function render() {
   // The page scrolls inside <main>; keep it focused so arrow and page keys still work.
   if (document.activeElement === document.body) document.querySelector(".main-content").focus({ preventScroll: true });
   bindEvents();
+  if (view === "integrations") { integrations.bind(document.querySelector(".main-content")); integrations.ensureLoaded(); }
   mountChart();
   profileMenu.sync();
 }
@@ -593,13 +612,13 @@ function detailLoadNotice(run) {
   return `<div class="detail-section"><div class="validation-pending"><span class="pulse"></span><div><strong>Loading run record</strong><p>Fetching evidence, diagnosis, patches, and audit events.</p></div></div></div>`;
 }
 
-function navItem(text, iconName, count = "") { return `<button type="button" class="nav-item" data-nav="${text}" data-tip="${text}${count ? ` · ${count}` : ""}" aria-label="${text}${count ? `, ${count}` : ""}">${icon(iconName)}<span>${text}</span>${count ? `<em>${shortCount(count)}</em>` : ""}</button>`; }
+function navItem(text, iconName, count = "", target = "", view = "") { const open = target && target === view; return `<button type="button" class="nav-item ${open ? "active" : ""}" data-nav="${text}" ${target ? `data-open-view="${target}"` : ""} ${open ? `aria-current="page"` : ""} data-tip="${text}${count ? ` · ${count}` : ""}" aria-label="${text}${count ? `, ${count}` : ""}">${icon(iconName)}<span>${text}</span>${count ? `<em>${shortCount(count)}</em>` : ""}</button>`; }
 
 // Overview and, nested under it, one entry per group with its count where there is a real one.
 function overviewNav(view, records) {
   const counts = groupCounts({ runs: state.runs, records, loading: state.loading, capped: isCapped(), publishModes: publishModes() });
   const item = (id, text, mark, count, classes = "") => `<button type="button" class="nav-item ${classes} ${view === id ? "active" : ""}" data-open-view="${id}" ${view === id ? `aria-current="page"` : ""} data-tip="${text}${count ? ` · ${count}` : ""}" aria-label="${text}${count ? `, ${count}` : ""}">${mark}<span>${text}</span>${count ? `<em class="${count === "0" ? "zero" : ""}">${shortCount(count)}</em>` : ""}</button>`;
-  return `${item("overview", "Overview", icon("grid"), null, view === "overview" ? "" : "parent")}<div class="nav-sub" role="group" aria-label="Overview groups">${GROUPS.map((meta) => item(meta.id, meta.title, groupIcon(meta), counts[meta.id], "nav-child")).join("")}</div>`;
+  return `${item("overview", "Overview", icon("grid"), null, group(view) ? "parent" : "")}<div class="nav-sub" role="group" aria-label="Overview groups">${GROUPS.map((meta) => item(meta.id, meta.title, groupIcon(meta), counts[meta.id], "nav-child")).join("")}</div>`;
 }
 function filterTab(value, text, count) { return `<button class="filter-tab ${state.filter === value ? "active" : ""}" data-filter="${value}">${text}<span>${count}</span></button>`; }
 
@@ -635,7 +654,7 @@ function bindEvents() {
 }
 
 async function handleAction(action, runId) {
-  if (action === "refresh") return loadRuns();
+  if (action === "refresh") { if (state.view === "integrations") integrations.load(); return loadRuns(); }
   if (action === "show-all") { const shown = document.querySelectorAll(".group-section .run-row").length; state.showAll = true; render(); document.querySelectorAll(".group-section .run-row")[shown]?.focus({ preventScroll: true }); return; }
   if (action === "reload-session") return window.location.reload();
   if (action === "new-run") return openCreateModal();
@@ -712,6 +731,7 @@ function operatorOnly() { return canOperate() ? "" : `disabled title="Needs the 
 function switchTenant(tenantId) {
   if (!applyTenantSwitch({ state, cache: detailCache, storage: { setItem: (key, value) => localStorage.setItem(key, value) }, tenantId })) return;
   profileMenu.setUser(currentUser());
+  integrations.reset();
   // Re-rendering replaces the select; keep keyboard focus on it across the reload.
   const refocus = () => document.querySelector("[data-tenant-select]")?.focus({ preventScroll: true });
   loadRuns().then(refocus);
@@ -765,6 +785,7 @@ async function apiCreate(body) {
 
 window.addEventListener("keydown", (event) => { if (event.key === "Escape") closeModal(); });
 const tooltips = createTooltips();
+const integrations = createIntegrations({ request, demo: !API_BASE, canOperate, workspace: () => currentTenant()?.github_login || "this workspace", rerender: () => { if (state.view === "integrations") render(); } });
 const profileMenu = createProfileMenu({
   user: currentUser(),
   // Logging out needs the proxy's session cookie; demo and direct-token builds have none.
