@@ -209,12 +209,13 @@ export function createIntegrations({ request, demo, api = demo ? demoConnectorAp
   function view({ runs = [], loading = false, unavailable = false, capped = false, ago }) {
     const waiting = loading && !runs.length;
     const sources = sourceStatus(runs);
+    // Said under the rows, so arriving after the runs it pushes nothing down.
     const quiet = waiting ? "" : unavailable ? "Runs couldn’t be loaded, so source activity is unknown."
       : !sources.some((source) => source.connected) ? "No events from any source yet. Open one to set it up."
       : capped ? "Based on the 100 most recent runs." : "";
     return `<div class="int-page"><div class="welcome-row"><div><h1 tabindex="-1">Integrations</h1><p class="lede int-lede" aria-live="polite">${headline(state, sources, { loading: waiting, unavailable })}</p></div></div>
       ${connectorsSection(ago)}
-      <section class="int-section" aria-labelledby="int-sources"><header><div><h2 id="int-sources">Sources</h2>${quiet ? `<p>${quiet}</p>` : ""}</div></header><ul class="int-list">${sources.map((source) => sourceRow(source, ago, { loading: waiting, unavailable })).join("")}</ul></section></div>`;
+      <section class="int-section" aria-labelledby="int-sources"><header><div><h2 id="int-sources">Sources</h2></div></header><ul class="int-list">${sources.map((source) => sourceRow(source, ago, { loading: waiting, unavailable })).join("")}</ul>${quiet ? `<p class="int-note int-foot">${quiet}</p>` : ""}</section></div>`;
   }
 
   // --- Dialogs: native, on <body>, so a console re-render never takes the token away. ---
