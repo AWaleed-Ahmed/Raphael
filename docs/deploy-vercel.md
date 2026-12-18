@@ -41,6 +41,7 @@ Generate the secrets you will paste in later (keep them in your password manager
 openssl rand -hex 32     # RAPHAEL_GITHUB_WEBHOOK_SECRET
 openssl rand -hex 32     # CRON_SECRET
 openssl rand -base64 32  # RAPHAEL_PATCH_ENCRYPTION_KEY (back this up: losing it orphans stored patches)
+openssl rand -hex 32     # RAPHAEL_WEBHOOK_TOKEN_SECRET (signs the k8s/APM webhook bearer tokens)
 ```
 
 ## 1. Supabase: project and migrations
@@ -103,6 +104,7 @@ Enter every secret yourself in **Settings → Environment Variables**. Values an
 | `RAPHAEL_DATABASE_URL` | pooler string from step 1 |
 | `CRON_SECRET` | generated in step 0 |
 | `RAPHAEL_PATCH_ENCRYPTION_KEY` | generated in step 0 (base64, 32 bytes) |
+| `RAPHAEL_WEBHOOK_TOKEN_SECRET` | generated in step 0; missing = `/health` 503 and startup fails |
 | `RAPHAEL_GITHUB_WEBHOOK_SECRET` | generated in step 0 |
 | `RAPHAEL_GITHUB_APP_ID`, `RAPHAEL_GITHUB_APP_PRIVATE_KEY`, `RAPHAEL_GITHUB_APP_CLIENT_ID`, `RAPHAEL_GITHUB_APP_CLIENT_SECRET` | from the GitHub App (step 4) |
 | `RAPHAEL_GITHUB_OAUTH_REDIRECT_URI` | `CONSOLE/auth/callback` |
@@ -200,6 +202,7 @@ Then, in order:
 | `/?login=unavailable` | console `RAPHAEL_CORE_URL` unset or wrong |
 | Console shows `run-kgroot-7f31` | console built without `VITE_RAPHAEL_API_URL`; redeploy it without overriding the build command |
 | `keepalive` returns 503 | `CRON_SECRET` unset on core |
+| `/health` returns 503 listing problems | a production secret is missing, usually `RAPHAEL_WEBHOOK_TOKEN_SECRET` or `RAPHAEL_GITHUB_WEBHOOK_SECRET` |
 | Jobs never leave `pending` | connector token revoked, wrong tenant id, or `RAPHAEL_DISPATCH_BRIDGE_ENABLED` not `1` |
 | Run ends `final_patch_unavailable` | `RAPHAEL_PATCH_ENCRYPTION_KEY` missing or changed between requests |
 | 500s with database errors in the log | `RAPHAEL_DATABASE_URL` is the direct host (IPv6) instead of the pooler |
