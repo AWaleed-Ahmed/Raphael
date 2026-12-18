@@ -233,6 +233,78 @@ jobs:
         if: always()
         run: kind delete cluster --name raphael-remediation-proof
 
+  # Vercel mode, whole pipeline: signed webhook -> core as Vercel runs it (api/index.py,
+  # RAPHAEL_RUNTIME=vercel, all state in Supabase Postgres) -> a real Ignis connector polling
+  # core -> reproduce/fix/validate on a real kind cluster -> publish. Only the connector's model
+  # and api.github.com are faked (see e2e/run_vercel_pipeline_e2e.py).
+  vercel-pipeline:
+    needs: [resolve-ignis]
+    name: Vercel-mode pipeline (webhook to published PR, real kind)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      IGNIS_REF: ${{ needs.resolve-ignis.outputs.ref }}
+      E2E_IGNIS_BIN: ${{ github.workspace }}/ignis/controller/target/release/raphael-sandbox-controller
+      RAPHAEL_FIXTURES_DIR: ${{ github.workspace }}/ignis/fixtures/secret_fixtures
+      RAPHAEL_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+      E2E_CLUSTER_BACKEND: kind
+      E2E_KUBE_CONTEXT: kind-raphael-vercel-pipeline
+      GITHUB_TOKEN: ""
+      RAPHAEL_GITHUB_TOKEN: ""
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install exactly what Vercel installs (requirements.txt)
+        run: |
+          python -m pip install --require-hashes -r requirements-bootstrap.txt
+          python -m pip install -r requirements.txt
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.121.0
+      - name: Start local Supabase Postgres and apply migrations
+        run: |
+          supabase db start
+          supabase db reset --local --no-seed
+      - uses: actions/checkout@v4
+        with:
+          repository: AWaleed-Ahmed/Ignis
+          ref: ${{ env.IGNIS_REF }}
+          path: ignis
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ignis/controller -> target
+      - name: Build pinned Ignis
+        run: cargo build --release --locked --manifest-path ignis/controller/Cargo.toml
+      - name: Create disposable kind cluster
+        uses: helm/kind-action@v1
+        with:
+          cluster_name: raphael-vercel-pipeline
+          wait: 120s
+      - name: Preload the fixture's workload image
+        run: |
+          docker pull hashicorp/http-echo:1.0
+          bash e2e/kind_load_image.sh raphael-vercel-pipeline hashicorp/http-echo:1.0
+      - name: Run the pipeline
+        env:
+          PYTHONPATH: ${{ github.workspace }}/agent:${{ github.workspace }}/dispatch
+          E2E_REAL_TIMEOUT_SECONDS: "420"
+        run: python -u e2e/run_vercel_pipeline_e2e.py 2>&1 | tee e2e/vercel-pipeline.log
+      - name: Upload traces, logs and recorded GitHub calls
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vercel-pipeline-${{ github.run_id }}
+          path: |
+            e2e/vercel-pipeline-out/
+            e2e/vercel-pipeline.log
+          if-no-files-found: warn
+      - name: Destroy disposable cluster
+        if: always()
+        run: kind delete cluster --name raphael-vercel-pipeline
+
   e2e:
     needs: [resolve-ignis]
     name: Ignis mock backend + Raphael dispatch

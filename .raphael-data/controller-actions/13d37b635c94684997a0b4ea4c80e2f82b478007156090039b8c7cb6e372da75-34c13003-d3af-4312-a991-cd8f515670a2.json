@@ -1,0 +1,13 @@
+{
+  "args_hash": "3a5fff4e6c48c0fbd9f3211a9e5592ad9196b8072a02b623624572591e91a400",
+  "response": {
+    "cluster_backend": "mock",
+    "created_at": "2026-12-18T16:16:55.529828424Z",
+    "expires_at": "2026-12-18T16:36:55.529828424Z",
+    "namespace": "raphael-run-324ccda5-8647-4a57-aa81-a588805db02c",
+    "run_id": "324ccda5-8647-4a57-aa81-a588805db02c",
+    "sandbox_id": "sb-25c3bb0bc59f",
+    "service_account": "raphael-sandbox-sa",
+    "status": "ready"
+  }
+}

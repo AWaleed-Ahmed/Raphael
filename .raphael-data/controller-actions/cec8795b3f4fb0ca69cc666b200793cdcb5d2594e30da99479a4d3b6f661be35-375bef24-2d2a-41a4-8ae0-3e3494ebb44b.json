@@ -1,0 +1,74 @@
+{
+  "args_hash": "99f3e9058300558c80c77cff0f31ba2e88068c12605793d8ff40e0ae53e609a2",
+  "response": {
+    "deployed_at": "2026-12-18T16:11:46.309685388Z",
+    "fidelity": {
+      "checklist": {
+        "dependencies_available": true,
+        "equivalent_k8s_semantics": false,
+        "equivalent_non_secret_config": true,
+        "same_commit": true,
+        "same_image_digest_or_tag": true,
+        "same_render_path": true
+      },
+      "material_gaps": [
+        "production secret values not present",
+        "mock cluster backend; not identical to customer API server",
+        "image digests not resolved; tags only"
+      ],
+      "score": 0.8333333333333334,
+      "secret_coverage": {
+        "complete": true,
+        "format_version": 1,
+        "references": [
+          {
+            "key": "DATABASE_URL",
+            "namespace": "raphael-run-43c40505-9fc3-4983-87e1-66de906e455c",
+            "optional": false,
+            "owner_kind": "container",
+            "owner_name": "api",
+            "secret_name": "payments-db",
+            "source": "secretKeyRef",
+            "status": "covered",
+            "workload_kind": "Deployment",
+            "workload_name": "payments-api"
+          }
+        ],
+        "truncated": false
+      },
+      "substitutions": [
+        {
+          "name": "secret_fixture:payments-test",
+          "reason": "production secrets replaced with synthetic fixtures"
+        }
+      ]
+    },
+    "image_refs": [
+      "hashicorp/http-echo:1.0"
+    ],
+    "message": "rendered via yaml:deploy/manifests",
+    "rendered_artifact_ids": [
+      "artifact-824a9b46-4f1f-4909-9085-7f9fec254a15",
+      "artifact-8e8edd13-98fa-471e-a195-206e57394a34"
+    ],
+    "rendered_files": [
+      {
+        "content": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: payments-api\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: payments-api\n  template:\n    metadata:\n      labels:\n        app: payments-api\n    spec:\n      containers:\n        - name: api\n          image: hashicorp/http-echo:1.0\n          imagePullPolicy: IfNotPresent\n          env:\n            - name: DATABASE_URL\n              valueFrom:\n                secretKeyRef:\n                  name: payments-db\n                  key: DATABASE_URL\n          args: [\"-listen=:8080\", \"-text=healthy\"]\n          ports:\n            - containerPort: 8080\n          readinessProbe:\n            httpGet:\n              path: /\n              port: 9090\n            periodSeconds: 1\n          livenessProbe:\n            httpGet:\n              path: /\n              port: 8080\n            initialDelaySeconds: 30\n            periodSeconds: 2\n          resources:\n            requests:\n              cpu: 10m\n              memory: 8Mi\n            limits:\n              cpu: 100m\n              memory: 32Mi\n",
+        "path": "deploy/manifests/app.yaml"
+      }
+    ],
+    "resources": [
+      {
+        "api_version": "apps/v1",
+        "kind": "Deployment",
+        "name": "payments-api"
+      }
+    ],
+    "sandbox_id": "sb-f094cbea258f",
+    "status": "deployed",
+    "tool_versions": {
+      "helm": "v3.17.3+ge4da497",
+      "kubectl": "Client Version: v1.36.3"
+    }
+  }
+}
