@@ -8,9 +8,9 @@ export function loadErrorCard({ message = "", refreshIcon = "" } = {}) {
 }
 
 // Zero runs in live mode: point at the two things a first run needs.
-export function noRunsCard({ appSlug = "", externalIcon = "" } = {}) {
+export function noRunsCard({ appSlug = "", externalIcon = "", connectHref = "#integrations" } = {}) {
   const install = appSlug ? `<a class="outline-button" href="https://github.com/apps/${encodeURIComponent(appSlug)}/installations/new" target="_blank" rel="noreferrer">Install the GitHub App ${externalIcon}</a>` : "";
-  return `<section class="install-card live-state"><h1>No runs yet</h1><p class="lede">Raphael is connected and watching. Runs appear here after a deploy fails on a repository it can see.</p><ol class="install-steps"><li>${IGNIS} Connect your Ignis connector, so fixes are reproduced and validated in your own sandbox.</li><li>Install the GitHub App on the repositories Raphael should watch.</li></ol><div class="install-actions"><a class="primary-button" href="#integrations">${IGNIS} Connect Ignis</a>${install}</div></section>`;
+  return `<section class="install-card live-state"><h1>No runs yet</h1><p class="lede">Raphael is connected and watching. Runs appear here after a deploy fails on a repository it can see.</p><ol class="install-steps"><li>${IGNIS} Connect your Ignis connector, so fixes are reproduced and validated in your own sandbox.</li><li>Install the GitHub App on the repositories Raphael should watch.</li></ol><div class="install-actions"><a class="primary-button" href="${connectHref}">${IGNIS} Connect Ignis</a>${install}</div></section>`;
 }
 
 // A refresh failed after runs had loaded: keep the real runs, say they may be stale.
