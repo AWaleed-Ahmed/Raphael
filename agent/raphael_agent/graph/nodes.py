@@ -20,6 +20,7 @@ from raphael_agent.patch.templates import TemplateRefusal
 from raphael_agent.patch.image_provenance import resolve_approved_image_replacement
 from raphael_agent.publish import publish
 from raphael_agent.rules import load_or_derive_fix_rules
+from raphael_agent.simulation_guard import ERROR_CODE as SIMULATION_ERROR, simulation_refusal
 from raphael_agent.localization import (
     CandidateScorer,
     SupabaseCatalogError,
@@ -164,6 +165,29 @@ def _budget_halt_updates(state: RunState, node: str) -> dict[str, Any] | None:
         "audit_events": append_audit(state, node, "budget_exhausted", halt["message"]),
     }
     return updates
+
+
+def _simulation_refusal_updates(state: RunState, node: str, message: str) -> dict[str, Any]:
+    """Fail closed: the production profile never records a simulated sandbox as having run."""
+    return {
+        "current_node": node,
+        "status": "failed_closed",
+        "terminal_reason": SIMULATION_ERROR,
+        "updated_at": utc_now(),
+        "escalation_report": _escalation(
+            state,
+            reason_code="policy_blocked",
+            summary="Simulated sandbox refused",
+            what_happened=message,
+            why_no_fix="No real sandbox ran, so nothing was reproduced or validated",
+            next_checks=["Connect an Ignis connector so a real sandbox runs this investigation"],
+        ),
+        "errors": list(state.get("errors") or []) + [
+            {"code": SIMULATION_ERROR, "message": message, "retryable": False, "node": node}
+        ],
+        "validation_retryable": False,
+        "audit_events": append_audit(state, node, SIMULATION_ERROR, message),
+    }
 
 
 @escalation_report_boundary
@@ -394,6 +418,9 @@ def node_reproduce(state: RunState) -> dict[str, Any]:
     updates = _touch(state, "reproduce")
     updates = _ensure_fix_rules(state, updates)
     mode = state.get("sandbox_mode") or "skipped"
+    refused = simulation_refusal(mode=mode, backend=state.get("sandbox_backend"))
+    if refused:
+        return _simulation_refusal_updates(state, "reproduce", refused)
 
     if mode == "recorded_stub":
         recorded = _load_recorded()
@@ -1092,6 +1119,9 @@ def node_validate(state: RunState) -> dict[str, Any]:
     updates = _touch(state, "validate")
 
     mode = state.get("sandbox_mode") or "skipped"
+    refused = simulation_refusal(mode=mode, backend=state.get("sandbox_backend"))
+    if refused:
+        return _simulation_refusal_updates(state, "validate", refused)
     sandbox_id = state.get("sandbox_id")
     before_key = (state.get("failure_signature") or {}).get("key")
     # Prefer the pre-fix signature key from reproduction.

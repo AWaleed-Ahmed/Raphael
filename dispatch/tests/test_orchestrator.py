@@ -610,3 +610,28 @@ def test_terminal_result_replays_after_response_loss_and_restart(tmp_path: Path,
         }))
         assert client.post("/v1/results", headers={"Authorization": "Bearer other-owner"}, json=result).status_code == 422
         assert client.post("/v1/results", headers={"Authorization": "Bearer other-tenant"}, json=result).status_code == 403
+
+
+def test_production_profile_fails_closed_on_a_mock_cluster_backend(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("RAPHAEL_AUTH_SOURCE", "db")
+    orchestrator = make_orchestrator(tmp_path)
+    job = job_envelope()
+    action = orchestrator.intake(job)["messages"][0]
+    created = create_result(job["payload"]["job_id"])
+    created["cluster_backend"] = "mock"
+    messages = orchestrator.receive_result(result_for(action, result=created))["messages"]
+    assert messages[0]["kind"] == "terminal"
+    assert messages[0]["payload"]["final_status"] == "failed"
+    state = orchestrator.store.get_run(job["payload"]["job_id"])
+    assert state["terminal_reason"] == "simulated_sandbox_refused"
+
+
+def test_mock_cluster_backend_still_works_outside_production(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.delenv("RAPHAEL_AUTH_SOURCE", raising=False)
+    orchestrator = make_orchestrator(tmp_path)
+    job = job_envelope()
+    action = orchestrator.intake(job)["messages"][0]
+    created = create_result(job["payload"]["job_id"])
+    created["cluster_backend"] = "mock"
+    messages = orchestrator.receive_result(result_for(action, result=created))["messages"]
+    assert messages[0]["payload"]["verb"] == "deploy_revision"

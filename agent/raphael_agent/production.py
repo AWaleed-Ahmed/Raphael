@@ -47,6 +47,15 @@ def tls_files() -> tuple[str, str] | None:
     return (cert, key) if cert and key else None
 
 
+_UNSAFE_VALUES = (
+    ("RAPHAEL_CLIENT_ID", "demo-client"),
+    ("RAPHAEL_CLIENT_NAME", "Demo Client"),
+    ("RAPHAEL_DEFAULT_REPO_OWNER", "raphael"),
+    ("RAPHAEL_AGENT_SANDBOX_MODE", "recorded_stub"),
+    ("RAPHAEL_CLUSTER_BACKEND", "mock"),
+)
+
+
 def production_problems(*, listening: bool = False) -> list[str]:
     """Names of what blocks the production profile; empty outside it.
 
@@ -72,6 +81,10 @@ def production_problems(*, listening: bool = False) -> list[str]:
         problems.append("RAPHAEL_DATABASE_URL is not set")
     if os.environ.get("RAPHAEL_ALLOW_INSECURE_LOCAL") == "1":
         problems.append("RAPHAEL_ALLOW_INSECURE_LOCAL must be off in the production profile")
+    # Demo and simulation values from .env.example that must never reach production.
+    for name, unsafe in _UNSAFE_VALUES:
+        if _env(name).lower() == unsafe.lower():
+            problems.append(f"{name}={unsafe} is a demo/simulation value and must not be set in the production profile")
     if listening and tls_files() is None and not trusted_tls_front():
         problems.append(
             "refusing to serve plain HTTP: set RAPHAEL_TLS_CERT_FILE and RAPHAEL_TLS_KEY_FILE, "
