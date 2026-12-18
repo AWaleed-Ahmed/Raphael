@@ -223,6 +223,8 @@ and the [pilot guide](docs/pilot-install.md) for authentication and complete pro
 Keep backend credentials out of browser bundles. Live GitHub publication needs
 separate credentials and policy configuration; setting one publish flag is insufficient.
 
+Deploying to Vercel and Supabase: follow [docs/deploy-vercel.md](docs/deploy-vercel.md).
+
 ## Local model qualification
 
 Measured on **251 source-linked public fixture inputs** through production graph

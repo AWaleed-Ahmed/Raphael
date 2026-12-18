@@ -1,0 +1,424 @@
+{
+  "sandbox_id": "sb-d782c104c702",
+  "run_id": "118f3cc5-aba4-40f2-9b13-8a388d9dfbdb",
+  "tenant_id": "tenant-pipeline-e2e",
+  "namespace": "raphael-run-118f3cc5-aba4-40f2-9b13-8a388d9dfbdb",
+  "commit_sha": "45f5699ff96f97ad5925a7a6efabc4ba30603a94",
+  "repository_owner": "raphael",
+  "repository_name": "demo",
+  "clone_url": "https://github.com/raphael/demo.git",
+  "cloned_workspace": null,
+  "target_environment": null,
+  "secret_fixture_set": "payments-test",
+  "status": "destroyed",
+  "created_at": "2026-12-18T16:16:40.589187848Z",
+  "expires_at": "2026-12-18T16:36:40.589187848Z",
+  "service_account": "raphael-sandbox-sa",
+  "deployed_sha": "45f5699ff96f97ad5925a7a6efabc4ba30603a94",
+  "rendered_yaml": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: payments-api\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: payments-api\n  template:\n    metadata:\n      labels:\n        app: payments-api\n    spec:\n      containers:\n        - name: api\n          image: hashicorp/http-echo:1.0\n          imagePullPolicy: IfNotPresent\n          env:\n            - name: DATABASE_URL\n              valueFrom:\n                secretKeyRef:\n                  name: payments-db\n                  key: DATABASE_URL\n          args: [\"-listen=:8080\", \"-text=healthy\"]\n          ports:\n            - containerPort: 8080\n          readinessProbe:\n            httpGet:\n              path: /\n              port: 8080\n            periodSeconds: 1\n          livenessProbe:\n            httpGet:\n              path: /\n              port: 8080\n            initialDelaySeconds: 30\n            periodSeconds: 2\n          resources:\n            requests:\n              cpu: 10m\n              memory: 8Mi\n            limits:\n              cpu: 100m\n              memory: 32Mi\n",
+  "resources": [
+    {
+      "kind": "Deployment",
+      "name": "payments-api",
+      "api_version": "apps/v1"
+    }
+  ],
+  "image_refs": [
+    "hashicorp/http-echo:1.0"
+  ],
+  "last_signature": {
+    "class": "healthy",
+    "key": "healthy",
+    "normalized": {
+      "reason": "Healthy",
+      "message": "all containers ready",
+      "resource_kind": "Pod",
+      "resource_name": "demo-0"
+    },
+    "reproduced": false,
+    "confidence": 0.8,
+    "evidence_refs": [
+      {
+        "kind": "pod_status",
+        "id": "pod-0",
+        "excerpt": "demo-0 phase=Running"
+      }
+    ],
+    "summary": "healthy",
+    "observed_at": "2026-12-18T16:16:41.024682540Z"
+  },
+  "reproduction_signature": {
+    "class": "probe_misconfiguration",
+    "key": "probe_port_mismatch:payments-api:8080!=9090",
+    "normalized": {
+      "reason": "ReadinessProbePortMismatch",
+      "message": "readiness probe port 9090 does not match containerPort 8080",
+      "resource_kind": "Deployment",
+      "resource_name": "payments-api",
+      "container": "api",
+      "attributes": {
+        "container_port": 8080,
+        "probe_port": 9090
+      }
+    },
+    "reproduced": true,
+    "confidence": 0.95,
+    "evidence_refs": [
+      {
+        "kind": "k8s_event",
+        "id": "event-0",
+        "excerpt": "Unhealthy: readiness probe uses wrong port"
+      },
+      {
+        "kind": "pod_status",
+        "id": "pod-0",
+        "excerpt": "payments-api-0 phase=Running"
+      }
+    ],
+    "summary": "readiness probe uses wrong port",
+    "observed_at": "2026-12-18T16:16:40.857664910Z"
+  },
+  "after_signature": {
+    "class": "healthy",
+    "key": "healthy",
+    "normalized": {
+      "reason": "Healthy",
+      "message": "all containers ready",
+      "resource_kind": "Pod",
+      "resource_name": "demo-0"
+    },
+    "reproduced": false,
+    "confidence": 0.8,
+    "evidence_refs": [
+      {
+        "kind": "pod_status",
+        "id": "pod-0",
+        "excerpt": "demo-0 phase=Running"
+      }
+    ],
+    "summary": "healthy",
+    "observed_at": "2026-12-18T16:16:41.024682540Z"
+  },
+  "last_fidelity": {
+    "score": 0.8333333333333334,
+    "checklist": {
+      "same_commit": true,
+      "same_render_path": true,
+      "same_image_digest_or_tag": true,
+      "equivalent_k8s_semantics": false,
+      "equivalent_non_secret_config": true,
+      "dependencies_available": true
+    },
+    "substitutions": [
+      {
+        "name": "secret_fixture:payments-test",
+        "reason": "production secrets replaced with synthetic fixtures"
+      }
+    ],
+    "material_gaps": [
+      "production secret values not present",
+      "mock cluster backend; not identical to customer API server",
+      "image digests not resolved; tags only"
+    ],
+    "secret_coverage": {
+      "format_version": 1,
+      "complete": true,
+      "truncated": false,
+      "references": [
+        {
+          "workload_kind": "Deployment",
+          "workload_name": "payments-api",
+          "namespace": "raphael-run-118f3cc5-aba4-40f2-9b13-8a388d9dfbdb",
+          "source": "secretKeyRef",
+          "owner_kind": "container",
+          "owner_name": "api",
+          "secret_name": "payments-db",
+          "key": "DATABASE_URL",
+          "optional": false,
+          "status": "covered"
+        }
+      ]
+    }
+  },
+  "last_patch": {
+    "files": [
+      {
+        "path": "deploy/manifests/app.yaml",
+        "content": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: payments-api\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: payments-api\n  template:\n    metadata:\n      labels:\n        app: payments-api\n    spec:\n      containers:\n        - name: api\n          image: hashicorp/http-echo:1.0\n          imagePullPolicy: IfNotPresent\n          env:\n            - name: DATABASE_URL\n              valueFrom:\n                secretKeyRef:\n                  name: payments-db\n                  key: DATABASE_URL\n          args: [\"-listen=:8080\", \"-text=healthy\"]\n          ports:\n            - containerPort: 8080\n          readinessProbe:\n            httpGet:\n              path: /\n              port: 8080\n            periodSeconds: 1\n          livenessProbe:\n            httpGet:\n              path: /\n              port: 8080\n            initialDelaySeconds: 30\n            periodSeconds: 2\n          resources:\n            requests:\n              cpu: 10m\n              memory: 8Mi\n            limits:\n              cpu: 100m\n              memory: 32Mi\n"
+      }
+    ]
+  },
+  "last_validation": {
+    "sandbox_id": "sb-d782c104c702",
+    "passed": true,
+    "fail_closed": false,
+    "full_validation": false,
+    "checks": [
+      {
+        "name": "rollout:deployment/payments-api",
+        "kind": "rollout",
+        "status": "passed",
+        "mandatory": true,
+        "duration_ms": 0,
+        "command": "rollout status deployment/payments-api",
+        "exit_code": 0,
+        "message": "deployment/payments-api ready in mock backend"
+      },
+      {
+        "name": "signature_compare",
+        "kind": "signature_compare",
+        "status": "passed",
+        "mandatory": true,
+        "duration_ms": 0,
+        "exit_code": 0,
+        "message": "before=Some(\"probe_port_mismatch:payments-api:8080!=9090\") after=Some(\"healthy\")"
+      },
+      {
+        "name": "fidelity_full_claim",
+        "kind": "fidelity",
+        "status": "failed",
+        "mandatory": false,
+        "duration_ms": 0,
+        "exit_code": 1,
+        "message": "material fidelity gaps prevent full validation claim: production secret values not present; mock cluster backend; not identical to customer API server; image digests not resolved; tags only"
+      }
+    ],
+    "before_signature_key": "probe_port_mismatch:payments-api:8080!=9090",
+    "after_signature_key": "healthy",
+    "signature_cleared": true,
+    "tool_versions": {
+      "helm": "v3.17.3+ge4da497",
+      "kubectl": "Client Version: v1.36.3"
+    },
+    "completed_at": "2026-12-18T16:16:41.198074910Z"
+  },
+  "finalized_result": {
+    "result_id": "res-de85f6995a93cf63",
+    "sandbox_id": "sb-d782c104c702",
+    "run_id": "118f3cc5-aba4-40f2-9b13-8a388d9dfbdb",
+    "repository": {
+      "owner": "raphael",
+      "name": "demo"
+    },
+    "base_commit_sha": "45f5699ff96f97ad5925a7a6efabc4ba30603a94",
+    "deployed_sha": "45f5699ff96f97ad5925a7a6efabc4ba30603a94",
+    "patch": {
+      "files": [
+        {
+          "path": "deploy/manifests/app.yaml",
+          "content": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: payments-api\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: payments-api\n  template:\n    metadata:\n      labels:\n        app: payments-api\n    spec:\n      containers:\n        - name: api\n          image: hashicorp/http-echo:1.0\n          imagePullPolicy: IfNotPresent\n          env:\n            - name: DATABASE_URL\n              valueFrom:\n                secretKeyRef:\n                  name: payments-db\n                  key: DATABASE_URL\n          args: [\"-listen=:8080\", \"-text=healthy\"]\n          ports:\n            - containerPort: 8080\n          readinessProbe:\n            httpGet:\n              path: /\n              port: 8080\n            periodSeconds: 1\n          livenessProbe:\n            httpGet:\n              path: /\n              port: 8080\n            initialDelaySeconds: 30\n            periodSeconds: 2\n          resources:\n            requests:\n              cpu: 10m\n              memory: 8Mi\n            limits:\n              cpu: 100m\n              memory: 32Mi\n"
+        }
+      ]
+    },
+    "rendered_manifest_artifact_id": "artifact-3cf74e33-1d1c-4e2a-ac1a-939fa22da954",
+    "before_signature": {
+      "class": "probe_misconfiguration",
+      "key": "probe_port_mismatch:payments-api:8080!=9090",
+      "normalized": {
+        "reason": "ReadinessProbePortMismatch",
+        "message": "readiness probe port 9090 does not match containerPort 8080",
+        "resource_kind": "Deployment",
+        "resource_name": "payments-api",
+        "container": "api",
+        "attributes": {
+          "container_port": 8080,
+          "probe_port": 9090
+        }
+      },
+      "reproduced": true,
+      "confidence": 0.95,
+      "evidence_refs": [
+        {
+          "kind": "k8s_event",
+          "id": "event-0",
+          "excerpt": "Unhealthy: readiness probe uses wrong port"
+        },
+        {
+          "kind": "pod_status",
+          "id": "pod-0",
+          "excerpt": "payments-api-0 phase=Running"
+        }
+      ],
+      "summary": "readiness probe uses wrong port",
+      "observed_at": "2026-12-18T16:16:40.857664910Z"
+    },
+    "after_signature": {
+      "class": "healthy",
+      "key": "healthy",
+      "normalized": {
+        "reason": "Healthy",
+        "message": "all containers ready",
+        "resource_kind": "Pod",
+        "resource_name": "demo-0"
+      },
+      "reproduced": false,
+      "confidence": 0.8,
+      "evidence_refs": [
+        {
+          "kind": "pod_status",
+          "id": "pod-0",
+          "excerpt": "demo-0 phase=Running"
+        }
+      ],
+      "summary": "healthy",
+      "observed_at": "2026-12-18T16:16:41.024682540Z"
+    },
+    "validation": {
+      "sandbox_id": "sb-d782c104c702",
+      "passed": true,
+      "fail_closed": false,
+      "full_validation": false,
+      "checks": [
+        {
+          "name": "rollout:deployment/payments-api",
+          "kind": "rollout",
+          "status": "passed",
+          "mandatory": true,
+          "duration_ms": 0,
+          "command": "rollout status deployment/payments-api",
+          "exit_code": 0,
+          "message": "deployment/payments-api ready in mock backend"
+        },
+        {
+          "name": "signature_compare",
+          "kind": "signature_compare",
+          "status": "passed",
+          "mandatory": true,
+          "duration_ms": 0,
+          "exit_code": 0,
+          "message": "before=Some(\"probe_port_mismatch:payments-api:8080!=9090\") after=Some(\"healthy\")"
+        },
+        {
+          "name": "fidelity_full_claim",
+          "kind": "fidelity",
+          "status": "failed",
+          "mandatory": false,
+          "duration_ms": 0,
+          "exit_code": 1,
+          "message": "material fidelity gaps prevent full validation claim: production secret values not present; mock cluster backend; not identical to customer API server; image digests not resolved; tags only"
+        }
+      ],
+      "before_signature_key": "probe_port_mismatch:payments-api:8080!=9090",
+      "after_signature_key": "healthy",
+      "signature_cleared": true,
+      "tool_versions": {
+        "helm": "v3.17.3+ge4da497",
+        "kubectl": "Client Version: v1.36.3"
+      },
+      "completed_at": "2026-12-18T16:16:41.198074910Z"
+    },
+    "fidelity": {
+      "score": 0.8333333333333334,
+      "checklist": {
+        "same_commit": true,
+        "same_render_path": true,
+        "same_image_digest_or_tag": true,
+        "equivalent_k8s_semantics": false,
+        "equivalent_non_secret_config": true,
+        "dependencies_available": true
+      },
+      "substitutions": [
+        {
+          "name": "secret_fixture:payments-test",
+          "reason": "production secrets replaced with synthetic fixtures"
+        }
+      ],
+      "material_gaps": [
+        "production secret values not present",
+        "mock cluster backend; not identical to customer API server",
+        "image digests not resolved; tags only"
+      ],
+      "secret_coverage": {
+        "format_version": 1,
+        "complete": true,
+        "truncated": false,
+        "references": [
+          {
+            "workload_kind": "Deployment",
+            "workload_name": "payments-api",
+            "namespace": "raphael-run-118f3cc5-aba4-40f2-9b13-8a388d9dfbdb",
+            "source": "secretKeyRef",
+            "owner_kind": "container",
+            "owner_name": "api",
+            "secret_name": "payments-db",
+            "key": "DATABASE_URL",
+            "optional": false,
+            "status": "covered"
+          }
+        ]
+      }
+    },
+    "artifact_ids": [
+      "artifact-0112f927-11a9-4c2e-91c6-808797c17198",
+      "artifact-650fad72-e305-46a6-9841-ad150597cd72",
+      "artifact-1cd9ef5c-a9fb-4a22-9b70-47eda372e078",
+      "artifact-31ef6d6c-44ff-4e45-9096-1508b29af53a",
+      "artifact-5b76a9a0-e145-454e-b7ca-c3a39e4bb1c2",
+      "artifact-3cf74e33-1d1c-4e2a-ac1a-939fa22da954",
+      "artifact-a80e2529-0585-4754-a2b4-edee2c01e725",
+      "artifact-9af32b02-7f41-46a3-abfa-593586d375fd"
+    ],
+    "content_hash": "de85f6995a93cf638ecd6737ac326439b33d6b357cde2b578176c69bb14e5c15",
+    "notes": "dispatch orchestrator finalized a connector fix-loop result",
+    "finalized_at": "2026-12-18T16:16:41.245948465Z"
+  },
+  "artifacts": [
+    {
+      "id": "artifact-0112f927-11a9-4c2e-91c6-808797c17198",
+      "kind": "secret_fixture",
+      "content": "fixture_set=payments-test",
+      "path": ".raphael-artifacts/sb-d782c104c702/artifact-0112f927-11a9-4c2e-91c6-808797c17198.txt",
+      "created_at": "2026-12-18T16:16:40.589816208Z"
+    },
+    {
+      "id": "artifact-650fad72-e305-46a6-9841-ad150597cd72",
+      "kind": "manifest",
+      "content": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: payments-api\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: payments-api\n  template:\n    metadata:\n      labels:\n        app: payments-api\n    spec:\n      containers:\n        - name: api\n          image: hashicorp/http-echo:1.0\n          imagePullPolicy: IfNotPresent\n          env:\n            - name: DATABASE_URL\n              valueFrom:\n                secretKeyRef:\n                  name: payments-db\n                  key: DATABASE_URL\n ",
+      "path": ".raphael-artifacts/sb-d782c104c702/artifact-650fad72-e305-46a6-9841-ad150597cd72.txt",
+      "created_at": "2026-12-18T16:16:40.821994797Z"
+    },
+    {
+      "id": "artifact-1cd9ef5c-a9fb-4a22-9b70-47eda372e078",
+      "kind": "tool_versions",
+      "content": "{\n  \"helm\": \"v3.17.3+ge4da497\",\n  \"kubectl\": \"Client Version: v1.36.3\"\n}",
+      "path": ".raphael-artifacts/sb-d782c104c702/artifact-1cd9ef5c-a9fb-4a22-9b70-47eda372e078.txt",
+      "created_at": "2026-12-18T16:16:40.822017771Z"
+    },
+    {
+      "id": "artifact-31ef6d6c-44ff-4e45-9096-1508b29af53a",
+      "kind": "k8s_event",
+      "content": "Deployment payments-api Unhealthy: readiness probe uses wrong port",
+      "path": ".raphael-artifacts/sb-d782c104c702/artifact-31ef6d6c-44ff-4e45-9096-1508b29af53a.txt",
+      "created_at": "2026-12-18T16:16:40.857721474Z"
+    },
+    {
+      "id": "artifact-5b76a9a0-e145-454e-b7ca-c3a39e4bb1c2",
+      "kind": "container_log",
+      "content": "pod=payments-api-0 container=app\nmock log for payments-api-0 phase=Running events_hint=synthetic\n",
+      "path": ".raphael-artifacts/sb-d782c104c702/artifact-5b76a9a0-e145-454e-b7ca-c3a39e4bb1c2.txt",
+      "created_at": "2026-12-18T16:16:40.857949628Z"
+    },
+    {
+      "id": "artifact-3cf74e33-1d1c-4e2a-ac1a-939fa22da954",
+      "kind": "manifest",
+      "content": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: payments-api\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: payments-api\n  template:\n    metadata:\n      labels:\n        app: payments-api\n    spec:\n      containers:\n        - name: api\n          image: hashicorp/http-echo:1.0\n          imagePullPolicy: IfNotPresent\n          env:\n            - name: DATABASE_URL\n              valueFrom:\n                secretKeyRef:\n                  name: payments-db\n                  key: DATABASE_URL\n ",
+      "path": ".raphael-artifacts/sb-d782c104c702/artifact-3cf74e33-1d1c-4e2a-ac1a-939fa22da954.txt",
+      "created_at": "2026-12-18T16:16:41.022841380Z"
+    },
+    {
+      "id": "artifact-a80e2529-0585-4754-a2b4-edee2c01e725",
+      "kind": "tool_versions",
+      "content": "{\n  \"helm\": \"v3.17.3+ge4da497\",\n  \"kubectl\": \"Client Version: v1.36.3\"\n}",
+      "path": ".raphael-artifacts/sb-d782c104c702/artifact-a80e2529-0585-4754-a2b4-edee2c01e725.txt",
+      "created_at": "2026-12-18T16:16:41.022910888Z"
+    },
+    {
+      "id": "artifact-9af32b02-7f41-46a3-abfa-593586d375fd",
+      "kind": "tool_versions",
+      "content": "{\n  \"helm\": \"v3.17.3+ge4da497\",\n  \"kubectl\": \"Client Version: v1.36.3\"\n}",
+      "path": ".raphael-artifacts/sb-d782c104c702/artifact-9af32b02-7f41-46a3-abfa-593586d375fd.txt",
+      "created_at": "2026-12-18T16:16:41.198122982Z"
+    }
+  ],
+  "cluster_backend": "mock"
+}

@@ -135,3 +135,26 @@ def test_concurrent_polls_on_separate_instances_claim_exactly_once(instances):
     winners = [body for body in results if body["messages"]]
     assert len(winners) == 1, results
     assert all(body == {"messages": [], "pending": False} for body in results if not body["messages"])
+
+
+def test_fix_loop_job_stays_live_when_publishing_rewrites_its_run_row(instances):
+    # Publishing saves the run record mid-request with patch content stripped, which sets
+    # patch_payloads_omitted and bumps updated_at. A fix-loop job holds no patch bytes in
+    # core, so the next transition (committing the terminal result) must still find it.
+    a = instances()
+    job_id = submit(a)
+    poll(a, "connector-1")
+    orchestrator = a.app.state.orchestrator
+    stored = orchestrator.store.get_run(job_id)
+    stored["dispatch"]["fix_loop"] = {"outcome": "validated"}
+    stored["dispatch"]["patch_payloads_omitted"] = True
+    stored["updated_at"] = "2099-01-01T00:00:00Z"
+    orchestrator.store.save_run(stored)
+    with orchestrator._state_lock:
+        assert job_id in orchestrator.jobs
+    # A step-by-step job that lost its patch bytes is still left uncached (unchanged rule).
+    stored["dispatch"]["fix_loop"] = {"outcome": "skipped"}
+    stored["updated_at"] = "2099-01-02T00:00:00Z"
+    orchestrator.store.save_run(stored)
+    with orchestrator._state_lock:
+        assert job_id not in orchestrator.jobs

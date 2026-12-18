@@ -102,9 +102,13 @@ class SharedStateLock:
             if orch._lease_is_expired(state, now):
                 self.refresh_terminals.append(orch._expire_lease(state))
                 continue
-            if state["dispatch"].get("patch_payloads_omitted"):
+            loop = (state["dispatch"].get("fix_loop") or {}).get("outcome")
+            if state["dispatch"].get("patch_payloads_omitted") and loop in (None, "skipped"):
                 # Its patch bytes live only in the instance that issued it; leave
                 # it uncached so intake()/rehydrate() apply their usual rules.
+                # A connector fix-loop job never needs them: core holds no patch bytes
+                # between requests, and publishing rewrites the run row with the flag
+                # set mid-request, which must not make the job vanish from this instance.
                 continue
             orch.jobs[job_id] = state
         # Cached jobs are reaped by reap_expired() exactly as in single-process

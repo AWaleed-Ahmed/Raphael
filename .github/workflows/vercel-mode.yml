@@ -13,6 +13,8 @@ on:
       - run.py
       - api/**
       - .github/workflows/vercel-mode.yml
+      - vercel.json
+      - requirements*.txt
   push:
     branches: [main]
     paths:
@@ -22,6 +24,8 @@ on:
       - run.py
       - api/**
       - .github/workflows/vercel-mode.yml
+      - vercel.json
+      - requirements*.txt
 
 permissions:
   contents: read
