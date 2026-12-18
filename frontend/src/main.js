@@ -1,4 +1,15 @@
 import "./styles.css";
+import { createDetailCache, detailKey } from "./run-detail.js";
+import { renderRunSections } from "./run-detail-sections.js";
+import "./run-detail.css";
+import { createTooltips, loadCollapsed, saveCollapsed } from "./sidebar.js";
+import { createProfileMenu, demoMetrics } from "./profile-menu.js";
+import { feedMarkup, listsMarkup, LISTS, LIST_ROWS, storyFeed, GROUPS, deliveries, deliveryFacts, deliveryNote, group, groupRuns, groupCounts, groupIcon, inIgnis, parseView, shortCount, symbol, viewHash } from "./overview.js";
+import { autoRange, demoHistory, healthBody, healthCard, healthSeries, mountHealth, RANGES } from "./deploy-health.js";
+import { playSampleRun } from "./sample-run.js";
+import { createIntegrations } from "./integrations.js";
+import "./integrations.css";
+import { DEMO_IDENTITY, TENANT_KEY, applyTenantSwitch, identityView, pickTenant, roleAllows, userInitials } from "./session.js";
 
 const API_BASE = (import.meta.env.VITE_RAPHAEL_API_URL || "").replace(/\/$/, "");
 
@@ -64,77 +75,162 @@ const mockRuns = [
 const mockDetails = {
   "run-kgroot-7f31": {
     ...mockRuns[0],
+    current_node: "validate",
+    attempt_count: { diagnosis: 1, patch: 2 },
+    trigger: { kind: "github_workflow_run", event_id: "gh-wr-88412", received_at: "2026-08-17T08:02:00Z" },
+    target_environment: "staging",
+    failure_fingerprint: "fp:9b1e4c:service_port_mismatch",
+    correlation: { namespace: "payments", workload: "payment-service", workflow_name: "deploy-staging", check_name: null, deployment_config_path: "kubernetes/payment-service.yaml" },
+    affected_resources: [{ kind: "Service", name: "payment-service", namespace: "payments" }, { kind: "Deployment", name: "payment-service", namespace: "payments" }],
     diagnosis: {
-      classification: { failure_class: "service_port_mismatch", confidence: 0.94 },
+      classification: { category: "supported", failure_class: "service_port_mismatch", blocked_reason: null },
+      hypotheses: [
+        { hypothesis_id: "hyp-01", rank: 1, statement: "Service targetPort 8081 does not match containerPort 8080", confidence: 0.94, failure_class: "service_port_mismatch", supporting_evidence_ids: ["ev-k8s-1", "ev-manifest-1"], contradicting_evidence_ids: [], candidate_fix_hint: "set service.spec.ports[0].targetPort to 8080" },
+        { hypothesis_id: "hyp-02", rank: 2, statement: "NetworkPolicy blocks ingress to payment-service", confidence: 0.21, failure_class: "deployment_regression", supporting_evidence_ids: ["ev-k8s-1"], contradicting_evidence_ids: ["ev-pod-1"], candidate_fix_hint: null },
+      ],
       selected_hypothesis_id: "hyp-01",
+      confidence: 0.94,
+      confidence_threshold: 0.7,
+      analyzer: { name: "manifest_service_port", mode: "deterministic", version: "0.2.0" },
       summary: "payment-service targets port 8081 while its container listens on 8080.",
+      diagnosed_at: "2026-08-17T08:03:02Z",
     },
     failure_signature: {
       key: "service_port_mismatch:payment-service:8081",
       class: "service_port_mismatch",
       confidence: 0.9,
-      normalized: {
-        reason: "TargetPortMismatch",
-        resource_kind: "Service",
-        resource_name: "payment-service",
-        target_port: 8081,
-        container_ports: [8080, 5432, 6379],
-      },
+      normalized: { reason: "TargetPortMismatch", resource_kind: "Service", resource_name: "payment-service", target_port: 8081, container_ports: [8080, 5432, 6379] },
     },
+    redaction_report: { items_redacted: 1, notes: ["DATABASE_URL masked in container log"] },
     evidence: [
-      { kind: "k8s_event", title: "Connection refused", body: "service targetPort 8081 does not match container ports", source: "payment-service" },
-      { kind: "pod_status", title: "Workload running", body: "payment-service-6c7c4d phase=Running", source: "k8s" },
-      { kind: "manifest", title: "Deployment manifest", body: "kubernetes/payment-service.yaml: service.targetPort", source: "git" },
+      { evidence_id: "ev-k8s-1", kind: "k8s_event", source: { system: "kubernetes", ref: "event/payment-service" }, summary: "Connection refused", content_excerpt: "dial tcp 10.0.4.17:8081: connect: connection refused", redacted: false, provenance: { collector: "evidence.k8s_events", query: "involvedObject.name=payment-service" }, collected_at: "2026-08-17T08:02:31Z" },
+      { evidence_id: "ev-pod-1", kind: "pod_status", source: { system: "kubernetes", ref: "pod/payment-service-6c7c4d" }, summary: "Workload running", content_excerpt: "payment-service-6c7c4d phase=Running ready=1/1", redacted: false, provenance: { collector: "evidence.pod_status" }, collected_at: "2026-08-17T08:02:33Z" },
+      { evidence_id: "ev-log-1", kind: "container_log", source: { system: "kubernetes", ref: "pod/payment-service-6c7c4d/app" }, summary: "App listening on 8080", content_excerpt: "INFO listening on :8080\nINFO db connected url=[REDACTED]", redacted: true, redaction_notes: ["DATABASE_URL"], provenance: { collector: "evidence.container_logs", query: "tail=200" }, collected_at: "2026-08-17T08:02:35Z" },
+      { evidence_id: "ev-manifest-1", kind: "manifest", source: { system: "git", ref: "kubernetes/payment-service.yaml@efad08b", url: "https://github.com/acme-platform/kgroot-test-app/blob/efad08bdabbabf95322b5cf0caf54b26e0e9bb7a/kubernetes/payment-service.yaml" }, summary: "Deployment manifest", content_excerpt: "ports:\n  - port: 80\n    targetPort: 8081", redacted: false, provenance: { collector: "evidence.git_manifest" }, collected_at: "2026-08-17T08:02:40Z" },
     ],
-    candidate_patches: [{ path: "kubernetes/payment-service.yaml", line: 31, score: 0.91, mapping_methods: ["deployment_diff", "log_template"], candidate_type: "kubernetes_manifest" }],
-    validation_results: [{ passed: false, full_validation: false, before_signature_key: "service_port_mismatch:payment-service:8081", after_signature_key: "service_port_mismatch:payment-service:8081", checks: [{ name: "signature_compare", status: "failed", message: "Failure signature remained after the candidate run." }] }],
+    fault_candidates: [{ path: "kubernetes/payment-service.yaml", line: 31, symbol: "spec.ports[0].targetPort", score: 0.91, mapping_methods: ["deployment_diff", "log_template"], candidate_type: "kubernetes_manifest", state: "localized" }],
+    sandbox_id: "sb-kgroot-7f31",
+    sandbox_backend: "kubectl",
+    sandbox_mode: "live",
+    reproduction_result: { reproduced: true, matched_expected: true, signature_key: "service_port_mismatch:payment-service:8081", artifact_ids: ["art-obs-7f31"], message: "connection refused reproduced in sandbox" },
+    active_patch_id: "patch-2",
+    candidate_patches: [
+      { patch_id: "patch-1", attempt: 1, hypothesis_id: "hyp-01", files: [{ path: "kubernetes/payment-service.yaml", action: "modify", unified_diff_hunk: "@@ -29,4 +29,4 @@ spec:\n   ports:\n     - port: 80\n-      targetPort: 8081\n+      targetPort: \"http\"\n" }], rationale: { summary: "Point the Service at the named container port.", risk_notes: "Named port must exist on every container.", rollback_notes: "Revert kubernetes/payment-service.yaml." }, policy_status: "rejected", policy_violations: [{ rule: "named_port_unresolved", message: "Container does not declare a port named http", path: "kubernetes/payment-service.yaml" }], created_at: "2026-08-17T08:04:10Z" },
+      { patch_id: "patch-2", attempt: 2, hypothesis_id: "hyp-01", files: [{ path: "kubernetes/payment-service.yaml", action: "modify", unified_diff_hunk: "@@ -29,4 +29,4 @@ spec:\n   ports:\n     - port: 80\n-      targetPort: 8081\n+      targetPort: 8080\n" }], rationale: { summary: "Align Service targetPort with containerPort 8080.", risk_notes: "Manifest-only change within allowlisted paths.", rollback_notes: "Revert kubernetes/payment-service.yaml to efad08b." }, policy_status: "allowed", policy_violations: [], created_at: "2026-08-17T08:05:02Z" },
+    ],
+    policy_decisions: [
+      { rule: "patch_allowlist_and_secrets", decision: "deny", message: "patch-1 rejected: named port unresolved", at: "2026-08-17T08:04:12Z" },
+      { rule: "patch_allowlist_and_secrets", decision: "allow", message: "patch-2 allowed", at: "2026-08-17T08:05:04Z" },
+    ],
+    validation_results: [{ sandbox_id: "sb-kgroot-7f31", passed: false, fail_closed: false, full_validation: false, before_signature_key: "service_port_mismatch:payment-service:8081", after_signature_key: "service_port_mismatch:payment-service:8081", checks: [{ name: "rollout", kind: "rollout", status: "passed", mandatory: true, duration_ms: 8200 }, { name: "signature_compare", kind: "signature_compare", status: "failed", mandatory: true, duration_ms: 40, message: "Failure signature remained after the candidate run." }] }],
     model_results: {
       failure_classifier: { failure_class: "service_port_mismatch", confidence: 0.742042, rule_based: true },
       incident_similarity: { results: [{ incident_id: "incident-1744", similarity: 0.266545, successful_fix_template: "align_container_port" }] },
       trace_anomaly: { is_anomaly: true, anomaly_probability: 0.993241, rule_evidence: "explicit_error_span_or_status" },
       patch_selector: { policy_allowed: true, safe_template: "fix_service_target_port", requires_sandbox_validation: true },
     },
+    budget_snapshot: { max_wall_seconds: 1800, max_diagnosis_attempts: 2, max_patch_attempts: 3, max_cost_usd: 1.5, deadline_at: "2026-08-17T08:32:00Z", sandbox_http_timeout_seconds: 180 },
+    token_and_cost_usage: { model_tokens: 0, estimated_cost_usd: 0 },
+    errors: [{ code: "validation_failed", message: "signature_compare failed for patch-2; failing closed.", retryable: true, node: "validate" }],
     audit_events: [
-      { at: "08:02:02", stage: "ingest", detail: "fingerprint created" },
-      { at: "08:03:11", stage: "localize", detail: "1 source candidate ranked" },
-      { at: "08:05:56", stage: "validate", detail: "signature_compare failed" },
+      { at: "2026-08-17T08:02:02Z", node: "ingest", event: "normalized", detail: "fingerprint created" },
+      { at: "2026-08-17T08:02:40Z", node: "evidence", event: "collected", detail: "n=4, 1 redacted" },
+      { at: "2026-08-17T08:03:02Z", node: "diagnose", event: "selected", detail: "hyp-01 confidence=0.94" },
+      { at: "2026-08-17T08:03:11Z", node: "localize", event: "ranked", detail: "1 source candidate ranked" },
+      { at: "2026-08-17T08:04:12Z", node: "patch", event: "policy_denied", detail: "patch-1 named_port_unresolved" },
+      { at: "2026-08-17T08:05:04Z", node: "patch", event: "policy_allowed", detail: "patch-2" },
+      { at: "2026-08-17T08:05:56Z", node: "validate", event: "failed", detail: "signature_compare failed" },
     ],
   },
   "run-checkout-4a12": {
     ...mockRuns[1],
-    diagnosis: { classification: { failure_class: "probe_misconfiguration", confidence: 0.91 }, summary: "The readiness probe path changed without a matching application route." },
-    failure_signature: { key: "probe_404_path:checkout-api:/ready", class: "probe_misconfiguration", confidence: 0.95, normalized: { reason: "ReadinessProbeHTTPError", resource_name: "checkout-api" } },
-    evidence: [{ kind: "stack_trace", title: "Probe returned 404", body: "GET /ready → 404 from checkout-api", source: "k8s event" }, { kind: "git_diff", title: "Changed hunk", body: "deploy/deployment.yaml: readinessProbe.httpGet.path", source: "git" }],
-    candidate_patches: [{ path: "deploy/deployment.yaml", line: 42, score: 0.96, mapping_methods: ["deployment_diff", "trace_divergence"], candidate_type: "kubernetes_manifest" }],
-    validation_results: [{ passed: true, full_validation: false, before_signature_key: "probe_404_path:checkout-api:/ready", after_signature_key: "healthy", checks: [{ name: "signature_compare", status: "passed", message: "Signature cleared." }, { name: "repeatability", status: "passed", message: "3/3 repeat runs passed." }] }],
+    current_node: "publish_or_escalate",
+    attempt_count: { diagnosis: 1, patch: 1 },
+    trigger: { kind: "github_check_run", event_id: "gh-cr-55120", received_at: "2026-08-17T07:44:00Z" },
+    target_environment: "preview",
+    correlation: { namespace: "checkout", workload: "checkout-api", check_name: "deploy / preview" },
+    diagnosis: { classification: { category: "supported", failure_class: "probe_misconfiguration" }, hypotheses: [{ hypothesis_id: "hyp-probe", rank: 1, statement: "readinessProbe path /ready has no matching route; the app serves /healthz", confidence: 0.91, failure_class: "probe_misconfiguration", supporting_evidence_ids: ["ev-probe-1", "ev-diff-1"], contradicting_evidence_ids: [], candidate_fix_hint: "set readinessProbe.httpGet.path to /healthz" }], selected_hypothesis_id: "hyp-probe", confidence: 0.91, confidence_threshold: 0.7, analyzer: { name: "llm_diagnosis", mode: "llm", version: "2026.08" }, summary: "The readiness probe path changed without a matching application route." },
+    failure_signature: { key: "probe_404_path:checkout-api:/ready", class: "probe_misconfiguration", confidence: 0.95, normalized: { reason: "ReadinessProbeHTTPError", resource_kind: "Deployment", resource_name: "checkout-api" } },
+    evidence: [{ evidence_id: "ev-probe-1", kind: "k8s_event", source: { system: "kubernetes", ref: "event/checkout-api" }, summary: "Probe returned 404", content_excerpt: "Readiness probe failed: HTTP probe failed with statuscode: 404 (GET /ready)", redacted: false, provenance: { collector: "evidence.k8s_events" } }, { evidence_id: "ev-diff-1", kind: "commit_diff", source: { system: "git", ref: "a5d9c13" }, summary: "Changed hunk", content_excerpt: "deploy/deployment.yaml: readinessProbe.httpGet.path /healthz -> /ready", redacted: false, provenance: { collector: "evidence.commit_diff" } }],
+    fault_candidates: [{ path: "deploy/deployment.yaml", line: 42, symbol: "readinessProbe.httpGet.path", score: 0.96, mapping_methods: ["deployment_diff", "trace_divergence"], candidate_type: "kubernetes_manifest", state: "confirmed_fix" }],
+    sandbox_id: "sb-checkout-4a12",
+    sandbox_backend: "kubectl",
+    sandbox_mode: "live",
+    reproduction_result: { reproduced: true, matched_expected: true, signature_key: "probe_404_path:checkout-api:/ready", message: "bad signature reproduced" },
+    active_patch_id: "patch-1",
+    candidate_patches: [{ patch_id: "patch-1", attempt: 1, hypothesis_id: "hyp-probe", files: [{ path: "deploy/deployment.yaml", action: "modify", unified_diff_hunk: "@@ -40,7 +40,7 @@ spec:\n           readinessProbe:\n             httpGet:\n-              path: /ready\n+              path: /healthz\n               port: 8080\n             initialDelaySeconds: 5\n" }], rationale: { summary: "Restore the readiness probe path the app actually serves.", risk_notes: "Probe-only change; no traffic routing impact.", rollback_notes: "Revert deploy/deployment.yaml." }, policy_status: "allowed", policy_violations: [] }],
+    policy_decisions: [{ rule: "patch_allowlist_and_secrets", decision: "allow", message: "manifest-only change", at: "2026-08-17T07:48:30Z" }],
+    validation_results: [{ passed: true, full_validation: false, before_signature_key: "probe_404_path:checkout-api:/ready", after_signature_key: "healthy", checks: [{ name: "signature_compare", kind: "signature_compare", status: "passed", mandatory: true, duration_ms: 30, message: "Signature cleared." }, { name: "repeatability", kind: "health_http", status: "passed", mandatory: true, duration_ms: 9100, message: "3/3 repeat runs passed." }, { name: "fidelity", kind: "fidelity", status: "unavailable", duration_ms: 0, message: "Preview ingress not mirrored in sandbox." }] }],
+    publish: { ok: true, mode: "live", delivery: "draft_pr", draft: true, result_id: "res-checkout-4a12", branch: "raphael/fix-probe-checkout-api", base_branch: "main", pull_request_url: "https://github.com/northstar/checkout/pull/184", pull_request_number: 184, title: "[Raphael] Fix readiness probe path for checkout-api", dry_run: false, idempotent_replay: false, error: null, committed_files: ["deploy/deployment.yaml"] },
     model_results: { failure_classifier: { failure_class: "probe_misconfiguration", confidence: 0.96, rule_based: true }, trace_anomaly: { is_anomaly: true, anomaly_probability: 0.998, rule_evidence: "error_status_vs_healthy_baseline" }, patch_selector: { policy_allowed: true, safe_template: "fix_probe_port_mismatch", requires_sandbox_validation: true } },
-    audit_events: [{ at: "07:44:02", stage: "ingest", detail: "GitHub check failure accepted" }, { at: "07:49:18", stage: "sandbox", detail: "bad signature reproduced" }, { at: "07:51:40", stage: "publish", detail: "draft PR opened" }],
+    budget_snapshot: { max_wall_seconds: 1800, max_diagnosis_attempts: 2, max_patch_attempts: 3, max_cost_usd: 1.5 },
+    token_and_cost_usage: { model_tokens: 18240, estimated_cost_usd: 0.21 },
+    audit_events: [{ at: "2026-08-17T07:44:02Z", node: "ingest", event: "accepted", detail: "GitHub check failure accepted" }, { at: "2026-08-17T07:45:10Z", node: "evidence", event: "collected", detail: "n=1" }, { at: "2026-08-17T07:46:05Z", node: "diagnose", event: "selected", detail: "hyp-probe confidence=0.91" }, { at: "2026-08-17T07:49:18Z", node: "reproduce", event: "reproduced", detail: "bad signature reproduced" }, { at: "2026-08-17T07:50:05Z", node: "patch", event: "policy_allowed", detail: "patch-1" }, { at: "2026-08-17T07:50:58Z", node: "validate", event: "passed", detail: "signature cleared" }, { at: "2026-08-17T07:51:40Z", node: "publish_or_escalate", event: "published", detail: "draft PR opened" }],
   },
   "run-benchmark-91c8": {
     ...mockRuns[2],
-    diagnosis: { classification: { failure_class: "invalid_missing_config", confidence: 0.96 }, summary: "executor references availability_zones, which is missing from outputs-infrastructure." },
-    failure_signature: { key: "missing_configmap_key:outputs-infrastructure:availability_zones", class: "invalid_missing_config", confidence: 0.95, normalized: { reason: "CreateContainerConfigError", resource_name: "executor" } },
-    evidence: [{ kind: "k8s_event", title: "CreateContainerConfigError", body: "configmap key not found: availability_zones", source: "executor" }, { kind: "manifest", title: "ConfigMap reference", body: "executor/deploy/base/config.yml", source: "git" }],
-    candidate_patches: [{ path: "executor/deploy/base/config.yml", line: 19, score: 0.88, mapping_methods: ["stack_trace", "deployment_diff"], candidate_type: "kubernetes_manifest" }],
+    current_node: "publish_or_escalate",
+    attempt_count: { diagnosis: 2, patch: 0 },
+    trigger: { kind: "datadog", event_id: "dd-alert-30981", received_at: "2026-08-17T06:18:00Z" },
+    target_environment: "production",
+    affected_resources: [{ kind: "Deployment", name: "executor", namespace: "benchmark" }, { kind: "ConfigMap", name: "outputs-infrastructure", namespace: "benchmark" }],
+    diagnosis: { classification: { category: "supported", failure_class: "invalid_missing_config" }, hypotheses: [{ hypothesis_id: "hyp-cfg", rank: 1, statement: "executor reads availability_zones from outputs-infrastructure, which no longer has that key", confidence: 0.96, failure_class: "invalid_missing_config", supporting_evidence_ids: ["ev-cfg-1", "ev-cfg-2"], contradicting_evidence_ids: [] }], selected_hypothesis_id: "hyp-cfg", confidence: 0.96, confidence_threshold: 0.7, analyzer: { name: "manifest_configmap_ref", mode: "deterministic", version: "0.2.0" }, summary: "executor references availability_zones, which is missing from outputs-infrastructure." },
+    failure_signature: { key: "missing_configmap_key:outputs-infrastructure:availability_zones", class: "invalid_missing_config", confidence: 0.95, normalized: { reason: "CreateContainerConfigError", resource_kind: "Deployment", resource_name: "executor" } },
+    evidence: [{ evidence_id: "ev-cfg-1", kind: "k8s_event", source: { system: "kubernetes", ref: "event/executor" }, summary: "CreateContainerConfigError", content_excerpt: "Error: couldn't find key availability_zones in ConfigMap benchmark/outputs-infrastructure", redacted: false, provenance: { collector: "evidence.k8s_events" } }, { evidence_id: "ev-cfg-2", kind: "manifest", source: { system: "git", ref: "executor/deploy/base/config.yml" }, summary: "ConfigMap reference", content_excerpt: "valueFrom:\n  configMapKeyRef:\n    name: outputs-infrastructure\n    key: availability_zones", redacted: false, provenance: { collector: "evidence.git_manifest" } }],
+    fault_candidates: [{ path: "executor/deploy/base/config.yml", line: 19, symbol: "configMapKeyRef.availability_zones", score: 0.88, mapping_methods: ["stack_trace", "deployment_diff"], candidate_type: "kubernetes_manifest", state: "causal" }],
+    sandbox_mode: "skipped",
+    candidate_patches: [],
+    policy_decisions: [{ rule: "production_observe_only", decision: "escalate", message: "production target: no patch without a known value", at: "2026-08-17T06:24:10Z" }],
     validation_results: [],
+    escalation_report: {
+      reason_code: "patch_value_unavailable",
+      summary: "The missing key is a real infrastructure output; Raphael cannot invent its value.",
+      what_happened: "The executor Deployment failed with CreateContainerConfigError after outputs-infrastructure was regenerated without availability_zones.",
+      evidence_ids: ["ev-cfg-1", "ev-cfg-2"],
+      hypotheses_considered: [{ hypothesis_id: "hyp-cfg", statement: "availability_zones was dropped from the ConfigMap", confidence: 0.96 }],
+      attempts: [{ kind: "reproduce", status: "skipped", detail: "production target is observe-only" }, { kind: "patch", status: "blocked", detail: "no source of truth for availability_zones" }],
+      why_no_fix: "Restoring the key needs the real zone list from the infrastructure pipeline.",
+      recommended_next_checks: ["Check the last terraform output run for outputs-infrastructure", "Confirm whether executor still needs availability_zones", "Re-run the infra pipeline, then retry this run"],
+      escalated_at: "2026-08-17T06:29:05Z",
+    },
     model_results: { failure_classifier: { failure_class: "invalid_missing_config", confidence: 0.747914, rule_based: true }, incident_similarity: { results: [{ incident_id: "incident-0579", similarity: 0.545231, successful_fix_template: "revert_configmap_entry" }] }, trace_anomaly: { is_anomaly: true, anomaly_probability: 0.993241, rule_evidence: "explicit_error_span_or_status" }, patch_selector: { policy_allowed: true, safe_template: "restore_configmap_key", requires_sandbox_validation: true } },
-    audit_events: [{ at: "06:18:02", stage: "ingest", detail: "Datadog alert normalized" }, { at: "06:24:10", stage: "diagnose", detail: "human review requested" }, { at: "06:29:05", stage: "escalate", detail: "patch publication stopped" }],
+    audit_events: [{ at: "2026-08-17T06:18:02Z", node: "ingest", event: "normalized", detail: "Datadog alert normalized" }, { at: "2026-08-17T06:24:10Z", node: "diagnose", event: "human_review", detail: "human review requested" }, { at: "2026-08-17T06:29:05Z", node: "publish_or_escalate", event: "escalated", detail: "patch publication stopped" }],
   },
   "run-dashboard-2b8e": {
     ...mockRuns[3],
-    diagnosis: { classification: { failure_class: "latency_regression", confidence: 0.82 }, summary: "p95 latency is diverging from the healthy trace baseline." },
-    failure_signature: { key: "trace_divergence:volcano-dashboard:list", class: "trace_divergence", confidence: 0.84, normalized: { reason: "LatencySLOBreach", resource_name: "volcano-dashboard" } },
-    evidence: [{ kind: "trace", title: "First divergent span", body: "dashboard.query p95 812ms vs baseline 244ms", source: "OpenTelemetry" }, { kind: "metric", title: "SLO breach", body: "checkout_latency_p95 > 500ms for 8 minutes", source: "Prometheus" }],
-    candidate_patches: [], validation_results: [], model_results: { trace_anomaly: { is_anomaly: true, anomaly_probability: 0.91, rule_evidence: "latency_vs_healthy_baseline" }, failure_classifier: { failure_class: "latency_regression", confidence: 0.82, rule_based: false } }, audit_events: [{ at: "05:56:02", stage: "ingest", detail: "Prometheus alert accepted" }, { at: "06:01:18", stage: "evidence", detail: "healthy trace comparison in progress" }],
+    current_node: "reproduce",
+    attempt_count: { diagnosis: 1, patch: 0 },
+    trigger: { kind: "alertmanager", received_at: "2026-08-17T05:56:00Z" },
+    diagnosis: { classification: { category: "supported", failure_class: "deployment_regression" }, confidence: 0.82, confidence_threshold: 0.7, analyzer: { name: "trace_divergence", mode: "hybrid", version: "0.3.1" }, summary: "p95 latency is diverging from the healthy trace baseline." },
+    failure_signature: { key: "trace_divergence:volcano-dashboard:list", class: "trace_divergence", confidence: 0.84, normalized: { reason: "LatencySLOBreach", resource_kind: "Deployment", resource_name: "volcano-dashboard" } },
+    evidence: [{ evidence_id: "ev-trace-1", kind: "artifact", source: { system: "other", ref: "OpenTelemetry" }, summary: "First divergent span", content_excerpt: "dashboard.query p95 812ms vs baseline 244ms", redacted: false }, { evidence_id: "ev-metric-1", kind: "other", source: { system: "other", ref: "Prometheus" }, summary: "SLO breach", content_excerpt: "checkout_latency_p95 > 500ms for 8 minutes", redacted: false }],
+    healthy_trace_comparisons: [{ healthy_trace_id: "baseline-0816", reasons: ["first_divergent_span", "latency_regression"] }],
+    sandbox_mode: "recorded_stub",
+    candidate_patches: [], validation_results: [], model_results: { trace_anomaly: { is_anomaly: true, anomaly_probability: 0.91, rule_evidence: "latency_vs_healthy_baseline" }, failure_classifier: { failure_class: "latency_regression", confidence: 0.82, rule_based: false } }, audit_events: [{ at: "2026-08-17T05:56:02Z", node: "ingest", event: "accepted", detail: "Prometheus alert accepted" }, { at: "2026-08-17T06:01:18Z", node: "evidence", event: "comparing", detail: "healthy trace comparison in progress" }],
   },
   "run-inventory-0c44": {
     ...mockRuns[4],
-    diagnosis: { classification: { failure_class: "invalid_missing_config", confidence: 0.9 }, summary: "The inventory worker references a removed secret key." },
-    failure_signature: { key: "missing_secret_key:inventory-db:password", class: "invalid_missing_config", confidence: 0.92, normalized: { reason: "SecretKeyNotFound", resource_name: "inventory-worker" } },
-    evidence: [{ kind: "k8s_event", title: "Secret key missing", body: "secret inventory-db does not contain password", source: "k8s" }, { kind: "git_diff", title: "Changed deployment", body: "deploy/inventory-worker.yaml", source: "git" }],
-    candidate_patches: [{ path: "deploy/inventory-worker.yaml", line: 56, score: 0.93, mapping_methods: ["deployment_diff", "log_template"], candidate_type: "kubernetes_manifest" }], validation_results: [{ passed: true, full_validation: true, before_signature_key: "missing_secret_key:inventory-db:password", after_signature_key: "healthy", checks: [{ name: "repeatability", status: "passed", message: "3/3 repeat runs passed." }] }], model_results: { failure_classifier: { failure_class: "invalid_missing_config", confidence: 0.9, rule_based: true }, patch_selector: { policy_allowed: true, safe_template: "restore_configmap_key", requires_sandbox_validation: true } }, audit_events: [{ at: "22:10:02", stage: "ingest", detail: "CloudWatch alarm normalized" }, { at: "22:18:12", stage: "validate", detail: "3 repeat runs passed" }, { at: "22:21:32", stage: "publish", detail: "issue fix snippet ready" }],
+    current_node: "publish_or_escalate",
+    attempt_count: { diagnosis: 1, patch: 1 },
+    delivery_mode: "issue_snippet",
+    issue_number: 412,
+    issue_title: "inventory-worker crashloops after secret rotation",
+    trigger: { kind: "cloudwatch", received_at: "2026-08-16T22:10:00Z" },
+    diagnosis: { classification: { category: "supported", failure_class: "invalid_missing_config" }, confidence: 0.9, confidence_threshold: 0.7, analyzer: { name: "manifest_secret_ref", mode: "deterministic", version: "0.2.0" }, summary: "The inventory worker references a removed secret key." },
+    failure_signature: { key: "missing_secret_key:inventory-db:password", class: "invalid_missing_config", confidence: 0.92, normalized: { reason: "SecretKeyNotFound", resource_kind: "Deployment", resource_name: "inventory-worker" } },
+    evidence: [{ evidence_id: "ev-sec-1", kind: "k8s_event", source: { system: "kubernetes", ref: "event/inventory-worker" }, summary: "Secret key missing", content_excerpt: "secret inventory-db does not contain key password", redacted: true, redaction_notes: ["secret values never collected"] }, { evidence_id: "ev-diff-2", kind: "commit_diff", source: { system: "git", ref: "8c340a1" }, summary: "Changed deployment", content_excerpt: "deploy/inventory-worker.yaml: secretKeyRef.key password -> db_password", redacted: false }],
+    secret_coverage: { format_version: 1, complete: true, truncated: false, references: [{ workload_kind: "Deployment", workload_name: "inventory-worker", namespace: "inventory", source: "secretKeyRef", optional: false, status: "missing" }] },
+    fault_candidates: [{ path: "deploy/inventory-worker.yaml", line: 56, score: 0.93, mapping_methods: ["deployment_diff", "log_template"], candidate_type: "kubernetes_manifest", state: "confirmed_fix" }],
+    sandbox_mode: "recorded_stub",
+    candidate_patches: [{ patch_id: "patch-1", attempt: 1, files: [{ path: "deploy/inventory-worker.yaml", action: "modify" }], unified_diff: "--- a/deploy/inventory-worker.yaml\n+++ b/deploy/inventory-worker.yaml\n@@ -54,4 +54,4 @@\n             secretKeyRef:\n               name: inventory-db\n-              key: password\n+              key: db_password\n", rationale: { summary: "Point the worker at the rotated secret key.", risk_notes: "Assumes db_password holds the same credential.", rollback_notes: "Revert the key name." }, policy_status: "needs_human", policy_violations: [] }],
+    validation_results: [{ passed: true, full_validation: true, before_signature_key: "missing_secret_key:inventory-db:password", after_signature_key: "healthy", checks: [{ name: "repeatability", kind: "health_http", status: "passed", mandatory: true, duration_ms: 7400, message: "3/3 repeat runs passed." }] }],
+    publish: { ok: true, mode: "dry_run", delivery: "issue_snippet", dry_run: true, issue_number: 412, message: "Dry-run fix snippet prepared; no comment posted (RAPHAEL_PUBLISH_MODE!=live)", fix_snippet: "In deploy/inventory-worker.yaml set secretKeyRef.key to db_password.", idempotent_replay: false },
+    model_results: { failure_classifier: { failure_class: "invalid_missing_config", confidence: 0.9, rule_based: true }, patch_selector: { policy_allowed: true, safe_template: "restore_configmap_key", requires_sandbox_validation: true } }, audit_events: [{ at: "2026-08-16T22:10:02Z", node: "ingest", event: "normalized", detail: "CloudWatch alarm normalized" }, { at: "2026-08-16T22:18:12Z", node: "validate", event: "passed", detail: "3 repeat runs passed" }, { at: "2026-08-16T22:21:32Z", node: "publish_or_escalate", event: "dry_run", detail: "issue fix snippet ready" }],
   },
 };
+
+// Integrations is a page of its own; every other hash belongs to the Overview and its groups.
+function viewOf(hash) { return hash === "#integrations" ? "integrations" : parseView(hash); }
 
 const state = {
   // Live mode starts empty and loads real runs at startup; demo mode shows the samples.
@@ -145,10 +241,31 @@ const state = {
   loading: false,
   demoMode: !API_BASE,
   toast: null,
+  sidebarCollapsed: loadCollapsed(),
+  metrics: null,
+  metricsError: "",
+  // /v1/me payload; demo mode shows a labelled demo identity instead of a real user.
+  me: API_BASE ? null : DEMO_IDENTITY,
+  tenantId: API_BASE ? "" : DEMO_IDENTITY.tenants[0].tenant_id,
+  noInstallation: false,
+  view: viewOf(window.location.hash),
+  // Chart period; null lets the data pick one until the reader does.
+  chartRange: null,
+  chartTable: false,
+  historyShown: false,
 };
+
+// The signed-in user as the shell shows it, from GET /v1/me (see ensureTenant).
+const currentUser = () => identityView(state.me, currentTenant(), { demo: !API_BASE, formatDate });
 
 function icon(name) {
   const paths = {
+    user: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/>',
+    chart: '<path d="M5 20v-7m7 7V4m7 16v-11"/>',
+    sliders: '<path d="M4 7h9m4 0h3M4 17h3m4 0h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+    help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7M12 17h.01"/>',
+    logout: '<path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 8l4 4-4 4M19 12H9"/>',
+    sidebar: '<rect x="3" y="4" width="18" height="16" rx="5"/><path d="M9.5 4v16"/>',
     grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
     activity: '<polyline points="3 12 7 12 10 4 14 20 17 12 21 12"/>',
     layers: '<path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 16 9 5 9-5"/>',
@@ -193,8 +310,11 @@ function statusTone(status) {
   return "muted";
 }
 
+const STATUS_NAMES = { success_draft_pr_ready: "Draft PR ready", success_fix_proposed: "Fix proposed", failed_closed: "Failed closed" };
+const IGNIS_MARK = `<img class="ignis-mark" src="/brands/ignis-logo-white.png" alt="" aria-hidden="true">`;
+
 function statusBadge(status) {
-  return `<span class="status-badge ${statusTone(status)}"><span class="status-dot"></span>${esc(label(status))}</span>`;
+  return `<span class="status-badge ${statusTone(status)}"><span class="status-dot"></span>${esc(STATUS_NAMES[status] || label(status))}</span>`;
 }
 
 function initials(repo) {
@@ -214,94 +334,354 @@ function metrics() {
     active: state.runs.filter((r) => ["running", "pending"].includes(r.status)).length,
     recovered: state.runs.filter((r) => r.status.startsWith("success")).length,
     attention: state.runs.filter((r) => ["failed_closed", "escalated"].includes(r.status)).length,
-    reliability: "99.2%",
   };
 }
 
-function render() {
-  const selected = mockDetails[state.selectedRunId] || state.runs.find((run) => run.run_id === state.selectedRunId) || mockDetails[mockRuns[0].run_id];
+
+let renderedView = viewOf(window.location.hash);
+let renderedDetail = null;
+
+const GROUP_ROWS = 20;
+const viewTitle = (view) => (view === "overview" ? "Overview" : group(view).title);
+
+function breadcrumbs(view) {
+  const trail = view === "overview" ? ["Overview"] : view === "integrations" ? ["Integrations"] : ["Overview", viewTitle(view)];
+  const last = trail.pop();
+  return `<span>Workspace</span><b>/</b>${trail.map((text) => `<span>${text}</span><b>/</b>`).join("")}<strong>${last}</strong>`;
+}
+
+function pageView(view, records, selected) {
+  if (view === "overview") return overviewView(records);
+  if (view !== "integrations") return groupView(view, records, selected);
+  // Behind the proxy, live mode falls back to the samples when the core is unreachable: they say nothing about sources.
+  return integrations.view({ runs: state.runs, loading: state.loading, unavailable: Boolean(API_BASE) && state.demoMode, capped: isCapped(), ago: relativeDate });
+}
+
+// Full run records the console already holds: the samples, or those fetched for the detail panel.
+function loadedRecords() {
+  return Object.fromEntries(state.runs.flatMap((run) => {
+    const record = state.demoMode ? mockDetails[run.run_id] : detailCache.get(detailKey(run.run_id, run.updated_at));
+    return record ? [[run.run_id, { ...record, status: run.status }]] : [];
+  }));
+}
+
+// Inside one group the detail panel follows that group's runs.
+function keepSelectionInView(view, records) {
+  if (["overview", "recent", "integrations"].includes(view)) return;
+  const runs = groupRuns(view, state.runs, records);
+  if (runs.length && !runs.some((run) => run.run_id === state.selectedRunId)) state.selectedRunId = runs[0].run_id;
+}
+
+// The chart plots what the runs record. Demo mode adds a generated year behind the samples.
+function healthData(range = state.chartRange) {
+  const newest = Math.max(...state.runs.map((run) => Date.parse(run.created_at)).filter(Number.isFinite));
+  const demo = state.demoMode && Number.isFinite(newest);
+  const runs = demo ? [...demoHistory(newest), ...state.runs] : state.runs;
+  const end = demo ? newest : Date.now();
+  const chosen = range || autoRange(runs, end);
+  return { range: chosen, series: healthSeries(runs, chosen, end), demo, loading: state.loading && !state.runs.length };
+}
+
+// Live list rows are summaries. The Overview needs the full record of each run it lists
+// (for its stage) and of the latest few (for History); the detail cache keeps them.
+function loadOverviewRecords(records) {
+  if (state.demoMode) return false;
+  const latest = [...state.runs].sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at)).slice(0, 6);
+  const wanted = new Set([...latest, ...LISTS.flatMap((list) => groupRuns(list.id, state.runs, records).slice(0, LIST_ROWS))]);
+  const started = [];
+  let pending = false;
+  for (const run of wanted) {
+    const status = detailCache.status(detailKey(run.run_id, run.updated_at));
+    if (status === "idle") started.push(detailCache.load(run.run_id, run.updated_at));
+    pending ||= status === "idle" || status === "loading";
+  }
+  if (started.length) Promise.all(started).then(render);
+  return pending;
+}
+
+function overviewView(records) {
+  const waiting = state.loading && !state.runs.length;
+  const pending = loadOverviewRecords(records);
+  // Only the first load holds History back; a refresh keeps what is already there.
+  if (!state.runs.length) state.historyShown = false;
+  const historyLoading = waiting || (pending && !state.historyShown);
+  if (!historyLoading && state.runs.length) state.historyShown = true;
+  return `<div class="welcome-row"><div><h1 tabindex="-1">Good morning${state.me ? `, ${esc(state.me.github_login)}` : ""}</h1><p class="lede">Here’s what Raphael is watching across your deployments.</p></div>${investigateButton()}</div>
+    <div class="ov-grid"><div class="ov-main">${healthCard({ ...healthData(), tableOpen: state.chartTable })}${listsMarkup({ runs: state.runs, records, loading: state.loading, ago: relativeDate })}${cappedNote()}</div>
+    <aside class="ov-rail" aria-labelledby="history-title"><h2 id="history-title">History</h2>${feedMarkup(historyLoading ? [] : storyFeed(state.runs, records), { runs: state.runs, loading: historyLoading })}</aside></div>`;
+}
+
+let disposeChart = () => {};
+
+function mountChart() {
+  disposeChart();
+  const plot = document.querySelector(".hc-plot:not(.hc-empty)");
+  const { series, range } = plot ? healthData() : { series: [] };
+  disposeChart = mountHealth(plot, series, range);
+  document.querySelector("details.hc-table")?.addEventListener("toggle", (event) => { state.chartTable = event.target.open; });
+}
+
+// Only the card's inside changes, so the tab underline can travel to the new period.
+function setRange(button, animate) {
+  if (!RANGES.some((item) => item.id === button.dataset.range)) return;
+  state.chartRange = button.dataset.range;
+  const tabs = button.closest(".range-tabs");
+  tabs.classList.toggle("instant", !animate);
+  tabs.style.setProperty("--at", RANGES.findIndex((item) => item.id === state.chartRange));
+  tabs.querySelectorAll("[data-range]").forEach((tab) => tab.setAttribute("aria-pressed", String(tab === button)));
+  document.querySelector(".health-body").innerHTML = healthBody({ ...healthData(), tableOpen: state.chartTable });
+  mountChart();
+}
+
+function watchSampleRun() {
+  const sample = mockRuns[1];
+  const open = state.demoMode ? () => openRun({ dataset: { openRun: sample.run_id, runGroup: "review" } }, true) : null;
+  playSampleRun(sample, mockDetails[sample.run_id], { onOpen: open, returnFocus: () => document.querySelector("#profile-trigger-side") });
+}
+
+// A group's own view: its runs beside the selected run's detail, with a way back.
+function groupView(id, records, selected) {
+  const meta = group(id);
+  const hasRuns = state.loading || (id === "recent" ? state.runs.length : groupRuns(id, state.runs, records).length);
+  return `<div class="view-head"><div><button type="button" class="back-button" data-open-view="overview">${symbol("arrow-left")}Back to Overview</button><h1 tabindex="-1">${meta.title}</h1><p class="lede">${meta.about}</p></div>${investigateButton()}</div>${cappedNote()}
+    <div class="content-grid ${hasRuns ? "" : "no-detail"}"><div class="group-column">${groupSection(id, records)}</div>${hasRuns ? `<aside class="detail-card" aria-label="Run detail">${detailPanel(selected)}</aside>` : ""}</div>`;
+}
+
+function groupSection(id, records) {
+  const meta = group(id);
+  const runs = groupRuns(id, state.runs, records);
+  const listed = id === "recent" ? filteredRuns() : runs;
+  // A long group stops at the cap, unless the run being read sits below it.
+  const limit = state.showAll || listed.findIndex((run) => run.run_id === state.selectedRunId) >= GROUP_ROWS ? Infinity : GROUP_ROWS;
+  const more = listed.length > limit ? `<button type="button" class="more-button" data-action="show-all">Show all ${listed.length}</button>` : "";
+  const row = (run) => runRow(run, inIgnis(records[run.run_id]) ? `${IGNIS_MARK}In the Ignis sandbox` : "");
+  const body = id === "recent" ? recentCard(limit) : id === "safety" ? safetyCard(records, limit) : `<div class="runs-card">${runs.length ? runs.slice(0, limit).map(row).join("") : emptyRuns(state.loading ? "Loading runs…" : meta.empty)}</div>`;
+  return `<section class="group-section" data-group="${id}" aria-label="${meta.title}">${body}${more}</section>`;
+}
+
+const emptyRuns = (title, hint = "") => `<div class="empty-state"><strong>${title}</strong>${hint ? `<span>${hint}</span>` : ""}</div>`;
+
+function recentCard(limit) {
   const m = metrics();
-  const runs = filteredRuns();
+  const matches = filteredRuns();
+  const runs = matches.slice(0, limit);
+  return state.loading && !state.runs.length ? `<div class="runs-card">${emptyRuns("Loading runs…")}</div>` : `<section class="runs-card"><div class="runs-toolbar"><div class="filter-tabs">${filterTab("all", "All runs", state.runs.length)}${filterTab("active", "Active", m.active)}${filterTab("attention", "Attention", m.attention)}${filterTab("recovered", "Recovered", m.recovered)}</div><label class="search-box">${icon("search")}<input id="run-search" placeholder="Search runs" value="${esc(state.query)}"/></label></div><div class="run-list">${runs.length ? runs.map((run) => runRow(run)).join("") : `<div class="empty-state"><div>${icon("search")}</div><strong>No matching runs</strong><span>Try a different search or filter.</span></div>`}</div><div class="table-footer"><span>Showing ${runs.length} of ${state.runs.length} runs</span><button class="pagination-button">1</button><button class="pagination-button muted-page">2</button><button class="pagination-button muted-page">${icon("arrow")}</button></div></section>`;
+}
+
+function safetyCard(records, limit) {
+  const facts = deliveryFacts(state.runs, records, publishModes());
+  const list = deliveries(state.runs, records);
+  const fact = (name, value) => `<div><dt>${name}</dt><dd>${value == null || value === "" ? "Unavailable" : esc(value)}</dd></div>`;
+  return `<div class="runs-card"><dl class="fact-list">${fact("Live deliveries", facts.live)}${fact("Dry runs", facts.dry)}${fact("Counted from", facts.source)}</dl>${list.length ? list.slice(0, limit).map((item) => runRow(item.run, esc(deliveryNote(item)))).join("") : emptyRuns(state.loading ? "Loading runs…" : "No deliveries to show", state.demoMode || state.loading ? "" : "Open a run to load its delivery record.")}</div>`;
+}
+
+// /v1/metrics counts every run; demo mode counts the sample records instead.
+const publishModes = () => (state.demoMode ? null : state.metrics?.publish_modes || null);
+const isCapped = () => !state.demoMode && state.runs.length >= 100;
+const cappedNote = () => (isCapped() ? `<p class="capped-note">Counts cover the 100 most recent runs.</p>` : "");
+const investigateButton = () => `<button class="primary-button" data-action="new-run" ${hasRole("producer") ? "" : `disabled title="Starting an investigation needs the producer or operator role"`}>${icon("plus")} Investigate a deploy</button>`;
+
+
+// Pointer clicks animate the new view in; keyboard and browser history switch at once.
+function openView(view, animate) {
+  if (view === state.view) { document.querySelector(".main-content").scrollTo({ top: 0 }); return; }
+  state.animateView = animate;
+  window.location.hash = view === "integrations" ? "#integrations" : viewHash(view);
+}
+
+window.addEventListener("hashchange", () => {
+  const next = viewOf(window.location.hash);
+  if (next === state.view) return;
+  // Replacing the shell drops focus; someone navigating from the sidebar stays there.
+  const fromNav = Boolean(document.activeElement?.closest(".nav"));
+  state.view = next;
+  state.showAll = false;
+  render();
+  state.animateView = false;
+  document.querySelector(".main-content").scrollTop = 0;
+  const target = fromNav ? document.querySelector(`.nav [data-open-view="${next}"]`) : document.querySelector(".view-head h1, .welcome-row h1");
+  target?.focus({ preventScroll: true });
+  // Opened for one run: on one column its detail is below the list, so bring it up.
+  if (state.revealRun && window.matchMedia("(max-width: 1100px)").matches) document.querySelector(".detail-card")?.scrollIntoView({ block: "start" });
+  state.revealRun = false;
+});
+
+// A run opened from the Overview shows in its group, with nothing filtering it out.
+function openRun(button, animate) {
+  state.selectedRunId = button.dataset.openRun;
+  state.filter = "all";
+  state.query = "";
+  state.revealRun = true;
+  openView(button.dataset.runGroup, animate);
+}
+
+function selectRun(row) {
+  const section = row.closest("[data-group]")?.dataset.group;
+  state.selectedRunId = row.dataset.runId;
+  render();
+  // Rendering replaced the row: give focus back, and on one column bring the detail into view.
+  document.querySelector(`[data-group="${section}"] [data-run-id="${CSS.escape(state.selectedRunId)}"]`)?.focus({ preventScroll: true });
+  if (window.matchMedia("(max-width: 1100px)").matches) document.querySelector(".detail-card")?.scrollIntoView({ block: "start" });
+}
+
+function render() {
+  const view = state.view;
+  const records = loadedRecords();
+  keepSelectionInView(view, records);
+  const selected = group(view) ? selectedDetail() : null;
+  const user = currentUser();
+  const entering = view !== renderedView;
+  const scrolled = [".sidebar", ".main-content", ...(renderedDetail === state.selectedRunId ? [".detail-card"] : [])].map((selector) => [selector, document.querySelector(selector)?.scrollTop || 0]);
+  tooltips.hide();
+  disposeChart();
   document.querySelector("#app").innerHTML = `
-    <div class="app-shell">
-      <aside class="sidebar">
-        <div class="brand"><div class="brand-mark">R</div><div><strong>raphael</strong><span>deployment intelligence</span></div></div>
-        <div class="workspace-switcher"><div class="workspace-avatar">A</div><div><small>Workspace</small><strong>Acme Platform</strong></div><span class="chevron">⌄</span></div>
-        <nav class="nav"><div class="nav-label">Workspace</div>${navItem("Overview", "grid", true)}${navItem("Incidents", "activity", false, `${m.attention}`)}${navItem("Deployments", "layers")}${navItem("Integrations", "plug")}<div class="nav-label nav-label-lower">Manage</div>${navItem("Settings", "settings")}</nav>
-        <div class="sidebar-footer"><div class="plan-card"><div class="plan-top"><span>TRIAL</span><span>7 days left</span></div><div class="plan-title">4 / 10 remediations</div><div class="progress"><span style="width:40%"></span></div><button class="text-button">View usage ${icon("arrow")}</button></div><div class="user-row"><div class="user-avatar">AW</div><div><strong>Alex Waleed</strong><span>Administrator</span></div><span class="chevron">⌄</span></div></div>
+    <div class="app-shell ${state.sidebarCollapsed ? "nav-collapsed" : ""}">
+      <aside class="sidebar" id="sidebar">
+        <div class="brand"><img class="brand-mark" src="/brands/raphael-white.svg" alt="" aria-hidden="true"><div class="brand-text"><strong>raphael</strong><span>deployment intelligence</span></div><button type="button" class="icon-button sidebar-toggle" id="sidebar-toggle" aria-label="Toggle sidebar" aria-controls="sidebar" aria-expanded="${!state.sidebarCollapsed}" data-tip="${toggleTip()}" data-tip-always>${icon("sidebar")}</button></div>
+        ${workspaceSwitcher()}
+        <nav class="nav"><div class="nav-label">Workspace</div>${overviewNav(view, records)}${navItem("Integrations", "plug", "", "integrations", view)}</nav>
+        <div class="sidebar-footer"><button type="button" class="user-row" id="profile-trigger-side" popovertarget="profile-menu" aria-haspopup="dialog" aria-expanded="false" aria-label="Profile: ${esc(user.name)}" data-tip="${esc(user.name)}"><span class="user-avatar" aria-hidden="true">${esc(user.initials)}</span><span class="user-text"><strong>${esc(user.name)}</strong><span title="${esc([user.role, user.session].filter(Boolean).join(" · "))}">${esc(user.role)}</span></span><span class="chevron" aria-hidden="true">⌄</span></button></div>
       </aside>
-      <main class="main-content">
-        <header class="topbar"><div class="breadcrumbs"><span>Workspace</span><b>/</b><strong>Overview</strong></div><div class="topbar-actions"><div class="connection-pill"><span></span>${state.demoMode ? "Demo data" : "Agent connected"}</div><button class="icon-button" title="Refresh" data-action="refresh">${icon("refresh")}</button><div class="topbar-avatar">AW</div></div></header>
-        <section class="page-content">
-          <div class="welcome-row"><div><p class="eyebrow">MONDAY, AUGUST 17, 2026</p><h1>Good morning, Alex <span>✦</span></h1><p class="lede">Here’s what Raphael is watching across your deployments.</p></div><button class="primary-button" data-action="new-run">${icon("plus")} Start diagnostic</button></div>
-          ${state.demoMode ? `<div class="demo-banner"><div class="demo-icon">✦</div><div><strong>You're exploring demo data</strong><span>Connect your Raphael agent to see live incidents, evidence, and validated fixes.</span></div><button class="banner-action" data-action="connect">Connect agent ${icon("arrow")}</button></div>` : ""}
-          <div class="metric-grid"><div class="metric-card"><div class="metric-label">Active runs <span class="metric-icon blue">${icon("activity")}</span></div><div class="metric-value">${m.active}</div><div class="metric-foot"><span class="trend neutral">● monitoring</span><span>right now</span></div></div><div class="metric-card"><div class="metric-label">Fixes validated <span class="metric-icon green">${icon("check")}</span></div><div class="metric-value">${m.recovered}</div><div class="metric-foot"><span class="trend up">↑ 18%</span><span>vs last week</span></div></div><div class="metric-card"><div class="metric-label">Needs attention <span class="metric-icon orange">${icon("alert")}</span></div><div class="metric-value">${m.attention}</div><div class="metric-foot"><span class="trend down">↓ 2</span><span>vs last week</span></div></div><div class="metric-card accent-card"><div class="metric-label">Reliability score <span class="metric-icon violet">${icon("activity")}</span></div><div class="metric-value">${m.reliability}</div><div class="metric-foot"><span class="trend up">↑ 0.8%</span><span>last 30 days</span></div></div></div>
-          <div class="section-heading"><div><h2>Recent runs</h2><p>Every signal, hypothesis, and sandbox result in one place.</p></div><button class="outline-button" data-action="view-all">View all ${icon("arrow")}</button></div>
-          <div class="content-grid"><section class="runs-card"><div class="runs-toolbar"><div class="filter-tabs">${filterTab("all", "All runs", state.runs.length)}${filterTab("active", "Active", m.active)}${filterTab("attention", "Attention", m.attention)}${filterTab("recovered", "Recovered", m.recovered)}</div><label class="search-box">${icon("search")}<input id="run-search" placeholder="Search runs" value="${esc(state.query)}"/></label></div><div class="run-list">${runs.length ? runs.map(runRow).join("") : `<div class="empty-state"><div>${icon("search")}</div><strong>No matching runs</strong><span>Try a different search or filter.</span></div>`}</div><div class="table-footer"><span>Showing ${runs.length} of ${state.runs.length} runs</span><button class="pagination-button">1</button><button class="pagination-button muted-page">2</button><button class="pagination-button muted-page">${icon("arrow")}</button></div></section><aside class="detail-card">${detailPanel(selected)}</aside></div>
+      <main class="main-content ${state.noInstallation ? "no-installation" : ""}" tabindex="-1">
+        <header class="topbar"><div class="breadcrumbs">${breadcrumbs(view)}</div><div class="topbar-actions">${state.demoMode ? "" : `<div class="connection-pill"><span></span>Agent connected</div>`}<button class="icon-button" title="Refresh" data-action="refresh">${icon("refresh")}</button><button type="button" class="topbar-avatar" id="profile-trigger-top" popovertarget="profile-menu" data-placement="below" aria-haspopup="dialog" aria-expanded="false" aria-label="Profile: ${esc(user.name)}">${esc(user.initials)}</button></div></header>
+        ${state.noInstallation ? installScreen() : ""}<section class="page-content">
+          <div class="overview-view ${entering && state.animateView ? "view-enter" : ""}">${pageView(view, records, selected)}</div>
         </section>
       </main>
     </div>
     ${state.toast ? `<div class="toast ${state.toast.kind}"><span>${state.toast.kind === "success" ? icon("check") : icon("alert")}</span>${esc(state.toast.message)}</div>` : ""}
     <div id="modal-root"></div>
   `;
+  for (const [selector, top] of scrolled) { const node = document.querySelector(selector); if (node) node.scrollTop = top; }
+  renderedView = view;
+  renderedDetail = state.selectedRunId;
+  // The page scrolls inside <main>; keep it focused so arrow and page keys still work.
+  if (document.activeElement === document.body) document.querySelector(".main-content").focus({ preventScroll: true });
   bindEvents();
+  if (view === "integrations") { integrations.bind(document.querySelector(".main-content")); integrations.ensureLoaded(); }
+  mountChart();
+  profileMenu.sync();
 }
 
-function navItem(text, iconName, active = false, count = "") { return `<button class="nav-item ${active ? "active" : ""}">${icon(iconName)}<span>${text}</span>${count ? `<em>${count}</em>` : ""}</button>`; }
+const toggleTip = () => (state.sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar");
+
+// Toggles classes in place: a re-render would replace the nodes and skip the width transition.
+function toggleSidebar(button) {
+  state.sidebarCollapsed = !state.sidebarCollapsed;
+  saveCollapsed(state.sidebarCollapsed);
+  document.querySelector(".app-shell").classList.toggle("nav-collapsed", state.sidebarCollapsed);
+  button.setAttribute("aria-expanded", String(!state.sidebarCollapsed));
+  button.dataset.tip = toggleTip();
+  tooltips.hide();
+}
+
+// Demo values come from the sample runs; live values from GET /v1/metrics.
+function usageData() {
+  if (state.demoMode) {
+    const records = state.runs.map((run) => mockDetails[run.run_id]).filter(Boolean);
+    return { metrics: demoMetrics(state.runs, records) };
+  }
+  return { metrics: state.metrics, error: state.metricsError };
+}
+
+async function loadMetrics() {
+  if (state.demoMode) return;
+  try { state.metrics = await request("/v1/metrics"); state.metricsError = ""; }
+  catch (error) { state.metricsError = error.message || "request failed"; }
+  profileMenu.refresh();
+}
+
+// Live mode: the list rows are summaries, so fetch the full record for the
+// selected run (cached per run id + updated_at). Demo mode reads the mocks.
+const detailCache = createDetailCache((runId) => request(`/v1/runs/${encodeURIComponent(runId)}`));
+
+function selectedDetail() {
+  if (state.demoMode) return mockDetails[state.selectedRunId] || state.runs.find((run) => run.run_id === state.selectedRunId) || mockDetails[mockRuns[0].run_id];
+  const summary = state.runs.find((run) => run.run_id === state.selectedRunId) || state.runs[0];
+  if (!summary) return null;
+  state.selectedRunId = summary.run_id;
+  const key = detailKey(summary.run_id, summary.updated_at);
+  const status = detailCache.status(key);
+  if (status === "ready") return detailCache.get(key);
+  if (status === "idle") detailCache.load(summary.run_id, summary.updated_at).then(render);
+  return { ...summary, detail_state: status === "error" ? "error" : "loading", detail_error: detailCache.error(key)?.message };
+}
+
+function detailLoadNotice(run) {
+  if (run.detail_state === "error") return `<div class="detail-section"><div class="validation-row failed"><span>${icon("alert")}</span><div><strong>Could not load the run record</strong><p>${esc(run.detail_error || "Request failed")}</p></div><button class="outline-button small" data-detail-reload="${esc(run.run_id)}">${icon("refresh")} Try again</button></div></div>`;
+  return `<div class="detail-section"><div class="validation-pending"><span class="pulse"></span><div><strong>Loading run record</strong><p>Fetching evidence, diagnosis, patches, and audit events.</p></div></div></div>`;
+}
+
+function navItem(text, iconName, count = "", target = "", view = "") { const open = target && target === view; return `<button type="button" class="nav-item ${open ? "active" : ""}" data-nav="${text}" ${target ? `data-open-view="${target}"` : ""} ${open ? `aria-current="page"` : ""} data-tip="${text}${count ? ` · ${count}` : ""}" aria-label="${text}${count ? `, ${count}` : ""}">${icon(iconName)}<span>${text}</span>${count ? `<em>${shortCount(count)}</em>` : ""}</button>`; }
+
+// Overview and, nested under it, one entry per group with its count where there is a real one.
+function overviewNav(view, records) {
+  const counts = groupCounts({ runs: state.runs, records, loading: state.loading, capped: isCapped(), publishModes: publishModes() });
+  const item = (id, text, mark, count, classes = "") => `<button type="button" class="nav-item ${classes} ${view === id ? "active" : ""}" data-open-view="${id}" ${view === id ? `aria-current="page"` : ""} data-tip="${text}${count ? ` · ${count}` : ""}" aria-label="${text}${count ? `, ${count}` : ""}">${mark}<span>${text}</span>${count ? `<em class="${count === "0" ? "zero" : ""}">${shortCount(count)}</em>` : ""}</button>`;
+  return `${item("overview", "Overview", icon("grid"), null, group(view) ? "parent" : "")}<div class="nav-sub" role="group" aria-label="Overview groups">${GROUPS.map((meta) => item(meta.id, meta.title, groupIcon(meta), counts[meta.id], "nav-child")).join("")}</div>`;
+}
 function filterTab(value, text, count) { return `<button class="filter-tab ${state.filter === value ? "active" : ""}" data-filter="${value}">${text}<span>${count}</span></button>`; }
 
-function runRow(run) {
+function runRow(run, note = "") {
   const selected = state.selectedRunId === run.run_id;
-  return `<button class="run-row ${selected ? "selected" : ""}" data-run-id="${esc(run.run_id)}"><div class="repo-avatar ${statusTone(run.status)}">${initials(run.repository)}</div><div class="run-main"><div class="run-title"><strong>${esc(run.repository.owner)}/${esc(run.repository.name)}</strong>${statusBadge(run.status)}</div><div class="run-meta"><span>${esc(run.failure_class ? label(run.failure_class) : "No failure detected")}</span><span class="dot-separator">·</span><span>${relativeDate(run.updated_at)}</span></div></div><div class="run-trigger">${esc(label(run.trigger_kind))}</div><div class="row-arrow">${icon("arrow")}</div></button>`;
+  return `<button class="run-row ${selected ? "selected" : ""}" data-run-id="${esc(run.run_id)}"><div class="repo-avatar ${statusTone(run.status)}">${initials(run.repository)}</div><div class="run-main"><div class="run-title"><strong title="${esc(run.repository.owner)}/${esc(run.repository.name)}">${esc(run.repository.owner)}/${esc(run.repository.name)}</strong>${statusBadge(run.status)}</div><div class="run-meta"><span>${esc(run.failure_class ? label(run.failure_class) : "No failure detected")}</span><span class="dot-separator">·</span><span>${relativeDate(run.updated_at)}</span></div>${note ? `<div class="run-note">${note}</div>` : ""}</div><div class="run-trigger">${esc(label(run.trigger_kind))}</div><div class="row-arrow">${icon("arrow")}</div></button>`;
 }
 
 function detailPanel(run) {
   if (!run) return `<div class="detail-empty">Select a run to inspect its evidence.</div>`;
-  const diagnosis = run.diagnosis || {};
-  const classification = diagnosis.classification || {};
-  const signature = run.failure_signature || {};
-  const validation = (run.validation_results || [])[run.validation_results?.length - 1];
-  return `<div class="detail-header"><div><p class="eyebrow">RUN DETAIL</p><h2>${esc(run.repository.owner)}/${esc(run.repository.name)}</h2><p class="detail-id">${esc(run.run_id)} <span>·</span> ${esc(run.commit_sha.slice(0, 12))}</p></div><button class="icon-button">${icon("more")}</button></div><div class="detail-actions">${run.status === "running" ? `<button class="outline-button small" data-action="escalate" data-run="${run.run_id}">Escalate</button>` : `<button class="outline-button small" data-action="retry" data-run="${run.run_id}">${icon("refresh")} Retry</button>`}<button class="primary-button small" data-action="feedback" data-run="${run.run_id}">Give feedback</button></div><div class="detail-status-row"><div>${statusBadge(run.status)}</div><span>Updated ${formatDate(run.updated_at)}</span></div><div class="detail-section"><div class="detail-section-title"><span class="number-badge">01</span><div><h3>Diagnosis</h3><p>What Raphael thinks happened</p></div></div><div class="diagnosis-box"><div class="diagnosis-top"><strong>${esc(label(classification.failure_class || run.failure_class || "Pending diagnosis"))}</strong><span class="confidence">${classification.confidence ? `${Math.round(classification.confidence * 100)}% confidence` : "Analyzing"}</span></div><p>${esc(diagnosis.summary || "The agent is collecting evidence from the deployment and its healthy baseline.")}</p></div></div><div class="detail-section"><div class="detail-section-title"><span class="number-badge">02</span><div><h3>Failure fingerprint</h3><p>Stable signal used for comparison</p></div></div><div class="fingerprint-box"><code>${esc(signature.key || "Awaiting observation")}</code>${signature.normalized ? `<div class="fingerprint-grid"><span>Reason<strong>${esc(signature.normalized.reason || "—")}</strong></span><span>Resource<strong>${esc(signature.normalized.resource_name || "—")}</strong></span><span>Confidence<strong>${signature.confidence ? `${Math.round(signature.confidence * 100)}%` : "—"}</strong></span></div>` : ""}</div></div><div class="detail-section"><div class="detail-section-title"><span class="number-badge">03</span><div><h3>Evidence collected</h3><p>${(run.evidence || []).length} redacted signals with provenance</p></div><button class="link-button">View all ${icon("arrow")}</button></div><div class="evidence-list">${(run.evidence || []).slice(0, 3).map((item) => `<div class="evidence-item"><div class="evidence-icon ${item.kind === "k8s_event" ? "orange" : item.kind === "trace" ? "blue" : "purple"}">${icon(item.kind === "trace" ? "activity" : item.kind === "k8s_event" ? "alert" : "layers")}</div><div><strong>${esc(item.title)}</strong><p>${esc(item.body)}</p><span>${esc(item.source)}</span></div></div>`).join("") || `<div class="muted-copy">Evidence will appear after ingestion completes.</div>`}</div></div><div class="detail-section"><div class="detail-section-title"><span class="number-badge">04</span><div><h3>Sandbox validation</h3><p>Counterfactual proof before delivery</p></div></div>${validation ? `<div class="validation-row ${validation.passed ? "passed" : "failed"}"><span>${icon(validation.passed ? "check" : "alert")}</span><div><strong>${validation.passed ? "Fix validated" : "Validation blocked"}</strong><p>${esc(validation.checks?.[0]?.message || (validation.passed ? "Signature cleared and repeatability checks passed." : "The original failure signature remained."))}</p></div></div>` : `<div class="validation-pending"><span class="pulse"></span><div><strong>Validation in progress</strong><p>Waiting for sandbox evidence and repeatability checks.</p></div></div>`}</div>${deliveryBlock(run)}<div class="detail-footer"><span>Created ${formatDate(run.created_at)}</span><button class="link-button">Open audit log ${icon("arrow")}</button></div>`;
+  return `<div class="detail-header"><div><h2>${esc(run.repository.owner)}/${esc(run.repository.name)}</h2><p class="detail-id">${esc(run.run_id)} <span>·</span> ${esc(run.commit_sha.slice(0, 12))}</p></div><button class="icon-button">${icon("more")}</button></div><div class="detail-actions">${run.status === "running" ? `<button class="outline-button small" data-action="escalate" data-run="${run.run_id}" ${operatorOnly()}>Hand to a person</button>` : `<button class="outline-button small" data-action="retry" data-run="${run.run_id}" ${operatorOnly()}>${icon("refresh")} Try again</button>`}<button class="primary-button small" data-action="feedback" data-run="${run.run_id}" ${operatorOnly()}>Rate the outcome</button></div>${canOperate() ? "" : `<p class="role-note">View only. Trying again, handing off and rating need the operator role on ${esc(currentTenant()?.github_login || "this workspace")}.</p>`}<div class="detail-status-row"><div>${statusBadge(run.status)}</div><span>Updated ${formatDate(run.updated_at)}</span></div>${run.detail_state ? detailLoadNotice(run) : renderRunSections(run, { delivery: run.pull_request_url ? deliveryBlock(run) : "" })}<div class="detail-footer"><span>Created ${formatDate(run.created_at)}</span><button class="link-button">Open audit log ${icon("arrow")}</button></div>`;
 }
 
 function deliveryBlock(run) {
   const pr = run.pull_request_url;
   const patches = run.candidate_patches || [];
   if (!pr && !patches.length) return "";
-  return `<div class="detail-section delivery-section"><div class="detail-section-title"><span class="number-badge">05</span><div><h3>Delivery</h3><p>${pr ? "Draft pull request ready for review" : "Candidate patch under review"}</p></div></div><div class="delivery-row"><div class="delivery-icon">${icon(pr ? "external" : "layers")}</div><div><strong>${pr ? "Draft PR opened" : `${patches.length} candidate patch${patches.length > 1 ? "es" : ""}`}</strong><p>${pr ? "Review the evidence matrix and rollback steps in GitHub." : `${esc(patches[0]?.path || "source candidate")} · score ${Math.round((patches[0]?.score || 0) * 100)}%`}</p></div>${pr ? `<a class="outline-button small" href="${esc(pr)}" target="_blank" rel="noreferrer">Open PR ${icon("arrow")}</a>` : ""}</div></div>`;
+  return `<div class="detail-section delivery-section"><div class="detail-section-title"><span class="number-badge">05</span><div><h3>Delivery</h3><p>${pr ? "Draft pull request ready for review" : "Candidate patch under review"}</p></div></div><div class="delivery-row"><div class="delivery-icon">${icon(pr ? "external" : "layers")}</div><div><strong>${pr ? "Draft PR opened" : `${patches.length} candidate patch${patches.length > 1 ? "es" : ""}`}</strong><p>${pr ? "Review the evidence matrix and rollback steps in GitHub." : `${esc(patches[0]?.path || "source candidate")} · score ${Math.round((patches[0]?.score || 0) * 100)}%`}</p></div>${pr ? `<a class="outline-button small" href="${esc(pr)}" target="_blank" rel="noreferrer">Review your fix ${icon("arrow")}</a>` : ""}</div></div>`;
 }
 
 function bindEvents() {
-  document.querySelectorAll("[data-run-id]").forEach((el) => el.addEventListener("click", () => { state.selectedRunId = el.dataset.runId; render(); }));
+  document.querySelector("#sidebar-toggle")?.addEventListener("click", (event) => toggleSidebar(event.currentTarget));
+  document.querySelectorAll("[data-run-id]").forEach((el) => el.addEventListener("click", () => selectRun(el)));
+  document.querySelectorAll("[data-open-run]").forEach((el) => el.addEventListener("click", (event) => openRun(el, event.detail > 0)));
+  document.querySelectorAll("[data-open-view]").forEach((el) => el.addEventListener("click", (event) => openView(el.dataset.openView, event.detail > 0)));
+  document.querySelectorAll("[data-range]").forEach((el) => el.addEventListener("click", (event) => setRange(el, event.detail > 0)));
+  document.querySelectorAll("[data-detail-reload]").forEach((el) => el.addEventListener("click", () => { const run = state.runs.find((item) => item.run_id === el.dataset.detailReload); detailCache.load(el.dataset.detailReload, run?.updated_at).then(render); render(); }));
   document.querySelectorAll("[data-filter]").forEach((el) => el.addEventListener("click", () => { state.filter = el.dataset.filter; render(); }));
   const search = document.querySelector("#run-search");
   if (search) search.addEventListener("input", (event) => { state.query = event.target.value; render(); const input = document.querySelector("#run-search"); input?.focus(); input?.setSelectionRange(state.query.length, state.query.length); });
   document.querySelectorAll("[data-action]").forEach((el) => el.addEventListener("click", () => handleAction(el.dataset.action, el.dataset.run)));
+  document.querySelector("[data-tenant-select]")?.addEventListener("change", (event) => switchTenant(event.target.value));
 }
 
 async function handleAction(action, runId) {
-  if (action === "refresh") return loadRuns();
-  if (action === "new-run" || action === "connect") return openCreateModal();
-  if (action === "view-all") { state.filter = "all"; state.query = ""; render(); return; }
+  if (action === "refresh") { if (state.view === "integrations") integrations.load(); return loadRuns(); }
+  if (action === "show-all") { const shown = document.querySelectorAll(".group-section .run-row").length; state.showAll = true; render(); document.querySelectorAll(".group-section .run-row")[shown]?.focus({ preventScroll: true }); return; }
+  if (action === "reload-session") return window.location.reload();
+  if (action === "new-run") return openCreateModal();
   if (!runId) return;
   if (action === "feedback") return openFeedbackModal(runId);
   const verb = action === "retry" ? "retry" : "escalate";
   try {
     await apiAction(runId, verb);
-    state.toast = { kind: "success", message: `${label(verb)} requested for ${runId}` };
+    const done = verb === "retry" ? "Trying again" : "Handed to a person";
+    state.toast = { kind: "success", message: state.demoMode ? `Demo only: ${done.toLowerCase()} for ${runId}` : `${done}: ${runId}` };
     await loadRuns(false);
   } catch (error) { state.toast = { kind: "error", message: error.message || "Action could not be completed" }; render(); }
 }
 
 function openFeedbackModal(runId) {
-  document.querySelector("#modal-root").innerHTML = `<div class="modal-backdrop"><div class="modal"><button class="modal-close" data-close>×</button><p class="eyebrow">RUN FEEDBACK</p><h2>How did this remediation land?</h2><p class="modal-copy">Your feedback becomes part of Raphael’s audit trail and learning set.</p><div class="feedback-options"><button data-feedback="accepted">✓ Accepted</button><button data-feedback="edited">↗ Edited</button><button data-feedback="rejected">× Rejected</button></div><textarea id="feedback-notes" placeholder="Optional notes for your team"></textarea><button class="primary-button full" data-submit-feedback="${runId}">Save feedback</button></div></div>`;
+  // A rating never merges or publishes, so a dry run must not read as shipping.
+  const publish = loadedRecords()[runId]?.publish;
+  const dry = publish && (publish.mode === "dry_run" || publish.dry_run);
+  const choices = [["accepted", "check", dry ? "Looks right" : "Ship it"], ["edited", "sliders", "Right with edits"], ["rejected", "alert", "Not this one"]];
+  document.querySelector("#modal-root").innerHTML = `<div class="modal-backdrop"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><button class="modal-close" data-close aria-label="Close">×</button><h2 id="modal-title">How did this fix land?</h2><p class="modal-copy">Your verdict joins the audit trail and learning set. It doesn’t merge or publish anything.</p><div class="feedback-options">${choices.map(([value, name, text]) => `<button type="button" data-feedback="${value}" aria-pressed="false">${icon(name)}${text}</button>`).join("")}</div><textarea id="feedback-notes" aria-label="Notes for your team" placeholder="Optional notes for your team"></textarea><button class="primary-button full" data-submit-feedback="${esc(runId)}">Send verdict</button></div></div>`;
   document.querySelector("[data-close]")?.addEventListener("click", closeModal);
-  document.querySelectorAll("[data-feedback]").forEach((button) => button.addEventListener("click", () => { document.querySelectorAll("[data-feedback]").forEach((b) => b.classList.remove("selected")); button.classList.add("selected"); button.dataset.selected = "true"; }));
-  document.querySelector("[data-submit-feedback]")?.addEventListener("click", async (event) => { const chosen = document.querySelector("[data-feedback].selected")?.dataset.feedback; if (!chosen) return; try { await apiAction(event.target.dataset.submitFeedback, "feedback", chosen, document.querySelector("#feedback-notes")?.value); state.toast = { kind: "success", message: "Feedback recorded" }; closeModal(); render(); } catch (error) { state.toast = { kind: "error", message: error.message }; render(); } });
+  document.querySelectorAll("[data-feedback]").forEach((button) => button.addEventListener("click", () => { document.querySelectorAll("[data-feedback]").forEach((b) => { b.classList.remove("selected"); b.setAttribute("aria-pressed", "false"); }); button.classList.add("selected"); button.setAttribute("aria-pressed", "true"); button.dataset.selected = "true"; }));
+  document.querySelector("[data-submit-feedback]")?.addEventListener("click", async (event) => { const chosen = document.querySelector("[data-feedback].selected")?.dataset.feedback; if (!chosen) return; try { await apiAction(event.target.dataset.submitFeedback, "feedback", chosen, document.querySelector("#feedback-notes")?.value); state.toast = { kind: "success", message: state.demoMode ? "Demo only: verdict not sent" : "Verdict recorded" }; closeModal(); render(); } catch (error) { state.toast = { kind: "error", message: error.message }; render(); } });
 }
 
 function openCreateModal() {
-  document.querySelector("#modal-root").innerHTML = `<div class="modal-backdrop"><div class="modal"><button class="modal-close" data-close>×</button><p class="eyebrow">MANUAL DIAGNOSTIC</p><h2>Start a safe diagnostic</h2><p class="modal-copy">Create a run from a pinned commit. Raphael will apply the same partner and sandbox gates as webhook-triggered runs.</p><label>Repository<input id="new-repo" value="acme-platform/checkout" /></label><label>Commit SHA<input id="new-sha" value="a5d9c13b2e4f8a77" /></label><label>Environment<select id="new-env"><option>staging</option><option>preview</option><option>production (observe only)</option></select></label><button class="primary-button full" data-submit-run>Start diagnostic ${icon("arrow")}</button></div></div>`;
+  document.querySelector("#modal-root").innerHTML = `<div class="modal-backdrop"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><button class="modal-close" data-close aria-label="Close">×</button><h2 id="modal-title">Investigate a deploy</h2><p class="modal-copy">Create a run from a pinned commit. Raphael will apply the same partner and sandbox gates as webhook-triggered runs.</p><label>Repository<input id="new-repo" value="acme-platform/checkout" /></label><label>Commit SHA<input id="new-sha" value="a5d9c13b2e4f8a77" /></label><label>Environment<select id="new-env"><option>staging</option><option>preview</option><option>production (observe only)</option></select></label><button class="primary-button full" data-submit-run>Start investigating ${icon("arrow")}</button></div></div>`;
   document.querySelector("[data-close]")?.addEventListener("click", closeModal);
   document.querySelector("[data-submit-run]")?.addEventListener("click", submitCreate);
 }
@@ -309,7 +689,7 @@ function openCreateModal() {
 async function submitCreate() {
   const [owner, name] = document.querySelector("#new-repo").value.trim().split("/");
   if (!owner || !name) return;
-  try { const result = await apiCreate({ trigger_kind: "manual_ui", action_id: crypto.randomUUID(), repository: { owner, name }, commit_sha: document.querySelector("#new-sha").value.trim(), target_environment: document.querySelector("#new-env").value }); state.toast = { kind: "success", message: `Diagnostic ${result.run_id || "created"}` }; closeModal(); await loadRuns(false); } catch (error) { state.toast = { kind: "error", message: error.message }; render(); }
+  try { const result = await apiCreate({ trigger_kind: "manual_ui", action_id: crypto.randomUUID(), repository: { owner, name }, commit_sha: document.querySelector("#new-sha").value.trim(), target_environment: document.querySelector("#new-env").value }); state.toast = { kind: "success", message: state.demoMode ? `Demo only: sample run added for ${owner}/${name}` : `Investigating ${owner}/${name}` }; closeModal(); await loadRuns(false); } catch (error) { state.toast = { kind: "error", message: error.message }; render(); }
 }
 
 function closeModal() { document.querySelector("#modal-root").innerHTML = ""; }
@@ -317,7 +697,6 @@ function closeModal() { document.querySelector("#modal-root").innerHTML = ""; }
 // Behind the authenticated Next.js proxy (VITE_RAPHAEL_API_URL=/api/core) the browser
 // never sees a token: the session lives in an HttpOnly cookie on this site.
 const PROXIED = API_BASE.startsWith("/api/core");
-const TENANT_KEY = "raphael.tenant";
 let tenantReady = null;
 
 function storedTenant() { try { return localStorage.getItem(TENANT_KEY) || ""; } catch { return ""; } }
@@ -330,12 +709,49 @@ async function ensureTenant() {
     const response = await fetch(`${API_BASE}/v1/me/`, { headers: { Accept: "application/json" } });
     if (response.status === 401) { window.location.assign("/auth/login/"); await new Promise(() => {}); }
     const me = await response.json().catch(() => ({}));
-    const tenants = (me.tenants || []).map((item) => item.tenant_id);
-    const chosen = tenants.includes(storedTenant()) ? storedTenant() : tenants[0] || "";
+    const chosen = pickTenant(me.tenants, storedTenant());
     try { if (chosen) localStorage.setItem(TENANT_KEY, chosen); else localStorage.removeItem(TENANT_KEY); } catch {}
+    state.me = me; state.tenantId = chosen; state.noInstallation = !chosen;
+    profileMenu.setUser(currentUser());
     if (!chosen) throw new Error("No Raphael installation yet — install the GitHub App on an account or org first");
   })();
   return tenantReady;
+}
+
+// --- Session, identity and tenancy -------------------------------------------------
+const APP_SLUG = import.meta.env.VITE_RAPHAEL_GITHUB_APP_SLUG || "";
+
+function currentTenant() { return state.me?.tenants?.find((item) => item.tenant_id === state.tenantId) || null; }
+// Before /v1/me answers behind the proxy nothing is allowed; a direct token deployment
+// has no session to inspect, so the core's own role check is the only gate there.
+function hasRole(needed) { return state.me ? roleAllows(currentTenant()?.role, needed) : !PROXIED; }
+function canOperate() { return hasRole("operator"); }
+function operatorOnly() { return canOperate() ? "" : `disabled title="Needs the operator role"`; }
+
+function switchTenant(tenantId) {
+  if (!applyTenantSwitch({ state, cache: detailCache, storage: { setItem: (key, value) => localStorage.setItem(key, value) }, tenantId })) return;
+  profileMenu.setUser(currentUser());
+  integrations.reset();
+  // Re-rendering replaces the select; keep keyboard focus on it across the reload.
+  const refocus = () => document.querySelector("[data-tenant-select]")?.focus({ preventScroll: true });
+  loadRuns().then(refocus);
+  refocus();
+}
+
+// The tenant picker is a native select laid over the slot, so it works the same
+// on the open sidebar and the collapsed rail, by pointer and by keyboard.
+function workspaceSwitcher() {
+  const tenants = state.me?.tenants || [];
+  const tenant = currentTenant();
+  const name = tenant?.github_login || (PROXIED ? "No workspace" : "Agent workspace");
+  const kind = !API_BASE ? "Demo workspace" : tenant?.account_type === "User" ? "Personal account" : tenant ? "Organization" : "Workspace";
+  const picker = tenants.length > 1 ? `<select class="workspace-select" data-tenant-select aria-label="Switch workspace, current ${esc(name)}">${tenants.map((item) => `<option value="${esc(item.tenant_id)}" ${item.tenant_id === state.tenantId ? "selected" : ""}>${esc(item.github_login)} · ${esc(label(item.role))}</option>`).join("")}</select><span class="chevron" aria-hidden="true">⌄</span>` : "";
+  return `<div class="workspace-switcher ${picker ? "can-switch" : ""}" data-tip="${esc(name)}${picker ? " · Switch workspace" : ""}"><div class="workspace-avatar" aria-hidden="true">${tenant || !PROXIED ? esc(userInitials(name).slice(0, 1)) : "–"}</div><div class="workspace-text"><small>${esc(kind)}</small><strong title="${esc(name)}">${esc(name)}</strong></div>${picker}</div>`;
+}
+
+function installScreen() {
+  const install = APP_SLUG ? `<a class="primary-button" href="https://github.com/apps/${encodeURIComponent(APP_SLUG)}/installations/new" target="_blank" rel="noreferrer">Install the GitHub App ${icon("external")}</a>` : "";
+  return `<section class="page-content install-screen"><div class="install-card"><h1>Install Raphael on GitHub</h1><p class="lede">You're signed in as <strong>${esc(state.me?.github_login || "a GitHub user")}</strong>, but none of your GitHub accounts or organizations has the Raphael GitHub App yet.</p><ol class="install-steps"><li>Install the app on your account or on an organization you administer.</li><li>Pick the repositories Raphael may watch.</li><li>Come back and check again. Organization admins get the operator role; other members can view runs.</li></ol><div class="install-actions">${install}<button class="outline-button" data-action="reload-session">${icon("refresh")} Check again</button></div></div></section>`;
 }
 
 async function request(path, options = {}) {
@@ -354,7 +770,7 @@ async function request(path, options = {}) {
 async function loadRuns(showLoading = true) {
   if (showLoading) { state.loading = true; render(); }
   if (!API_BASE) { state.loading = false; state.toast = { kind: "success", message: "Demo data refreshed" }; render(); return; }
-  try { const payload = await request("/v1/runs?limit=100"); state.runs = payload.runs || []; state.demoMode = false; state.toast = { kind: "success", message: "Runs refreshed" }; } catch (error) { state.demoMode = true; if (!state.runs.length) state.runs = [...mockRuns]; state.toast = { kind: "error", message: "Agent unavailable — showing demo data" }; } finally { state.loading = false; render(); }
+  try { const payload = await request("/v1/runs?limit=100"); state.runs = payload.runs || []; state.demoMode = false; state.toast = { kind: "success", message: "Runs refreshed" }; } catch (error) { if (state.noInstallation) { state.demoMode = false; state.runs = []; return; } state.demoMode = true; if (!state.runs.length) state.runs = [...mockRuns]; state.toast = { kind: "error", message: "Agent unavailable — showing demo data" }; } finally { state.loading = false; render(); }
 }
 
 async function apiAction(runId, verb, outcome, notes) {
@@ -368,6 +784,17 @@ async function apiCreate(body) {
 }
 
 window.addEventListener("keydown", (event) => { if (event.key === "Escape") closeModal(); });
+const tooltips = createTooltips();
+const integrations = createIntegrations({ request, demo: !API_BASE, canOperate, workspace: () => currentTenant()?.github_login || "this workspace", rerender: () => { if (state.view === "integrations") render(); } });
+const profileMenu = createProfileMenu({
+  user: currentUser(),
+  // Logging out needs the proxy's session cookie; demo and direct-token builds have none.
+  signOut: PROXIED,
+  icons: { profile: icon("user"), usage: icon("chart"), personalize: icon("sliders"), settings: icon("settings"), help: icon("help"), logOut: icon("logout") },
+  usage: usageData,
+  onOpen: loadMetrics,
+  onSampleRun: watchSampleRun,
+});
 render();
 // Live mode: fetch real runs immediately instead of waiting for a manual refresh.
 if (API_BASE) loadRuns();

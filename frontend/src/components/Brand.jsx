@@ -10,6 +10,9 @@ export function Icon({ name, className = "icon w-[18px] h-[18px] fill-current [f
     </svg>
   );
 }
+export function IgnisMark({ className = "ignis-mark w-[18px] h-[16px] shrink-0 object-contain" }) {
+  return <img className={className} src="/brands/ignis-logo-white.png" alt="" aria-hidden="true" />;
+}
 export function BrandMark() {
   return (
     <svg className={`

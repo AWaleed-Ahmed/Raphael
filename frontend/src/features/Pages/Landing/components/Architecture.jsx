@@ -1,5 +1,5 @@
 import SectionNotch from "./SectionNotch";
-import { Icon } from "../../../../components/Brand";
+import { Icon, IgnisMark } from "../../../../components/Brand";
 
 export default function Architecture() {
   return (
@@ -117,7 +117,7 @@ export default function Architecture() {
           max-[767.01px]:[&_.label]:text-[8px] [@media((forced-colors:_active))]:[border:1px_solid_CanvasText]
           ignis-actor
         `}>
-                <h3>{"Ignis"}</h3>
+                <h3 className="flex items-center gap-2"><IgnisMark className="w-[22px] h-[20px] shrink-0 object-contain" />{"Ignis"}</h3>
                 <p>{"Reproduce · test · return results"}</p>
                 <span className={`
           label font-(family-name:--mono) [font-variant-ligatures:none] [font:400_10px/1.7_var(--mono)] uppercase
