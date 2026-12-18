@@ -23,12 +23,11 @@ test("sidebar collapse state survives blocked storage", () => {
   assert.doesNotThrow(() => saveCollapsed(true, blocked));
 });
 
-test("usage shows only runs and patch attempts, with loading and error states", () => {
-  const metrics = demoMetrics([{}, {}], [{ attempt_count: { patch: 2 } }, {}]);
-  assert.deepEqual(metrics, { runs_total: 2, patch_attempts_total: 2 });
-  const html = usageSection({ metrics: { runs_total: 1200, patch_attempts_total: 3, by_terminal_status: { escalated: 2 } } });
-  assert.ok(html.includes("1,200") && html.includes("Patch attempts"));
-  assert.ok(!html.includes("Escalated"));
+test("usage shows the figures /v1/metrics reports, with loading and error states", () => {
+  const metrics = demoMetrics([{ status: "escalated" }, { status: "success_fix_proposed" }], [{ attempt_count: { patch: 2 } }, {}]);
+  assert.deepEqual(metrics, { runs_total: 2, by_terminal_status: { escalated: 1, success_fix_proposed: 1 }, patch_attempts_total: 2 });
+  const html = usageSection({ metrics: { runs_total: 1200, patch_attempts_total: 3, avg_run_duration_seconds: 125, by_terminal_status: { escalated: 2, success_fix_proposed: 5 }, feedback: { events_total: 4 } } });
+  for (const text of ["1,200", "Patch attempts", "Fixes ready", "Needed a person", "2m 05s", "Verdicts"]) assert.ok(html.includes(text), text);
   assert.ok(usageSection({}).includes("Loading usage"));
   assert.ok(usageSection({ error: "boom" }).includes("unavailable"));
 });

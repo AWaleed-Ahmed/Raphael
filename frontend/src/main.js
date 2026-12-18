@@ -12,6 +12,11 @@ import "./integrations.css";
 import { loadErrorCard, noRunsCard, staleNote } from "./live-states.js";
 import { resolveMode, runsFailed, runsLoaded } from "./mode.js";
 import { DEMO_IDENTITY, TENANT_KEY, applyTenantSwitch, identityView, pickTenant, roleAllows, userInitials } from "./session.js";
+import { actionBarMarkup, actionErrorMessage, actionSuccessMessage, copyText, deliveryPatch, dryRunNoticeMarkup, NO_FIX_NOTE, parseRetryAfter } from "./run-actions.js";
+import { metricsStrip } from "./metrics.js";
+import { PAGE_SIZE, STATUS_OPTIONS, appendRuns, filtersActive, footerNote, matchesFilters, runsQuery, searchRuns } from "./runs-list.js";
+import { deleteReady, deleteSummary, demoVerdict, fetchSafety, fetchWebhookToken, settingsView } from "./settings.js";
+import { groupOf } from "./overview.js";
 
 const { apiBase: API_BASE, demo: DEMO } = resolveMode(import.meta.env);
 
@@ -232,7 +237,7 @@ const mockDetails = {
 };
 
 // Integrations is a page of its own; every other hash belongs to the Overview and its groups.
-function viewOf(hash) { return hash === "#integrations" ? "integrations" : parseView(hash); }
+function viewOf(hash) { return hash === "#integrations" ? "integrations" : hash === "#settings" ? "settings" : parseView(hash); }
 
 const state = {
   // Only the explicit demo opt-in shows the samples; live mode starts empty and loads real runs.
@@ -256,6 +261,11 @@ const state = {
   chartRange: null,
   chartTable: false,
   historyShown: false,
+  // Recent runs: server filters, and the list once filtered or extended past the first page.
+  runFilters: { repo: "", status: "" },
+  runsCursor: null,
+  recent: null,
+  settings: { safety: null, token: null, deleting: null },
 };
 
 // The signed-in user as the shell shows it, from GET /v1/me (see ensureTenant).
@@ -274,6 +284,7 @@ function icon(name) {
     layers: '<path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 16 9 5 9-5"/>',
     plug: '<path d="M9 7V3m6 4V3M6 7h12v4a6 6 0 0 1-12 0V7Zm6 10v4"/>',
     settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-1.4 1.4-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-2v-.2a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L9 17l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.6-1H7v-2h.2a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L8.4 9 9.8 7.6l.1.1a1.7 1.7 0 0 0 1.9.3 1.7 1.7 0 0 0 1-1.6V6h2v.2a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.2 9l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v2h-.2a1.7 1.7 0 0 0-1.6 1Z"/>',
+    copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
     refresh: '<path d="M20 11a8 8 0 0 0-14.8-4L3 10m0-4v4h4M4 13a8 8 0 0 0 14.8 4L21 14m0 4v-4h-4"/>',
     arrow: '<path d="M5 12h14m-6-6 6 6-6 6"/>',
@@ -324,11 +335,15 @@ function initials(repo) {
   return (repo?.name || "R").slice(0, 2).toUpperCase();
 }
 
+// The Recent runs list: the first page of every run, or the server's answer once a filter is
+// applied or more pages were loaded.
+function recentRuns() { return state.recent ? state.recent.runs : state.runs; }
+const recentCursor = () => (state.recent ? state.recent.cursor : state.runsCursor);
+
 function filteredRuns() {
-  return state.runs.filter((run) => {
+  return searchRuns(recentRuns(), state.query).filter((run) => {
     const matchesFilter = state.filter === "all" || (state.filter === "active" ? ["running", "pending"].includes(run.status) : state.filter === "attention" ? ["failed_closed", "escalated"].includes(run.status) : run.status.startsWith("success"));
-    const haystack = `${run.run_id} ${run.repository.owner}/${run.repository.name} ${run.failure_class || ""}`.toLowerCase();
-    return matchesFilter && (!state.query || haystack.includes(state.query.toLowerCase()));
+    return matchesFilter;
   });
 }
 
@@ -348,14 +363,14 @@ const GROUP_ROWS = 20;
 const viewTitle = (view) => (view === "overview" ? "Overview" : group(view).title);
 
 function breadcrumbs(view) {
-  const trail = view === "overview" ? ["Overview"] : view === "integrations" ? ["Integrations"] : ["Overview", viewTitle(view)];
+  const trail = view === "overview" ? ["Overview"] : view === "integrations" ? ["Integrations"] : view === "settings" ? ["Settings"] : ["Overview", viewTitle(view)];
   const last = trail.pop();
   return `<span>Workspace</span><b>/</b>${trail.map((text) => `<span>${text}</span><b>/</b>`).join("")}<strong>${last}</strong>`;
 }
 
 // Live mode with nothing to list: the load failed, or there are no runs yet. Never the samples.
 function liveStateView(view, records, selected) {
-  if (state.demoMode || state.noInstallation || view === "integrations" || state.loading) return "";
+  if (state.demoMode || state.noInstallation || ["integrations", "settings"].includes(view) || state.loading) return "";
   if (state.runs.length) return state.loadError ? staleNote(state.loadError) + pageView(view, records, selected) : "";
   if (state.loadError) return loadErrorCard({ message: state.loadError, refreshIcon: icon("refresh") });
   return state.me || !PROXIED ? noRunsCard({ appSlug: APP_SLUG, externalIcon: icon("external") }) : "";
@@ -363,14 +378,22 @@ function liveStateView(view, records, selected) {
 
 function pageView(view, records, selected) {
   if (view === "overview") return overviewView(records);
+  if (view === "settings") return settingsPage();
   if (view !== "integrations") return groupView(view, records, selected);
   // When the runs could not be loaded, source activity is unknown.
   return integrations.view({ runs: state.runs, loading: state.loading, unavailable: Boolean(state.loadError), capped: isCapped(), ago: relativeDate });
 }
 
 // Full run records the console already holds: the samples, or those fetched for the detail panel.
+// The runs the console knows: the first page plus anything Recent runs filtered or paged in.
+function knownRuns() {
+  if (!state.recent?.runs?.length) return state.runs;
+  const seen = new Set(state.runs.map((run) => run.run_id));
+  return [...state.runs, ...state.recent.runs.filter((run) => !seen.has(run.run_id))];
+}
+
 function loadedRecords() {
-  return Object.fromEntries(state.runs.flatMap((run) => {
+  return Object.fromEntries(knownRuns().flatMap((run) => {
     const record = state.demoMode ? mockDetails[run.run_id] : detailCache.get(detailKey(run.run_id, run.updated_at));
     return record ? [[run.run_id, { ...record, status: run.status }]] : [];
   }));
@@ -378,7 +401,7 @@ function loadedRecords() {
 
 // Inside one group the detail panel follows that group's runs.
 function keepSelectionInView(view, records) {
-  if (["overview", "recent", "integrations"].includes(view)) return;
+  if (["overview", "recent", "integrations", "settings"].includes(view)) return;
   const runs = groupRuns(view, state.runs, records);
   if (runs.length && !runs.some((run) => run.run_id === state.selectedRunId)) state.selectedRunId = runs[0].run_id;
 }
@@ -418,7 +441,7 @@ function overviewView(records) {
   const historyLoading = waiting || (pending && !state.historyShown);
   if (!historyLoading && state.runs.length) state.historyShown = true;
   return `<div class="welcome-row"><div><h1 tabindex="-1">Good morning${state.me ? `, ${esc(state.me.github_login)}` : ""}</h1><p class="lede">Here’s what Raphael is watching across your deployments.</p></div>${investigateButton()}</div>
-    <div class="ov-grid"><div class="ov-main">${healthCard({ ...healthData(), tableOpen: state.chartTable })}${listsMarkup({ runs: state.runs, records, loading: state.loading, ago: relativeDate })}${cappedNote()}</div>
+    <div class="ov-grid"><div class="ov-main">${metricsStrip({ ...metricsSource(), loading: state.loading || state.metricsLoading })}${healthCard({ ...healthData(), tableOpen: state.chartTable })}${listsMarkup({ runs: state.runs, records, loading: state.loading, ago: relativeDate })}${cappedNote()}</div>
     <aside class="ov-rail" aria-labelledby="history-title"><h2 id="history-title">History</h2>${feedMarkup(historyLoading ? [] : storyFeed(state.runs, records), { runs: state.runs, loading: historyLoading })}</aside></div>`;
 }
 
@@ -463,7 +486,7 @@ function groupSection(id, records) {
   const runs = groupRuns(id, state.runs, records);
   const listed = id === "recent" ? filteredRuns() : runs;
   // A long group stops at the cap, unless the run being read sits below it.
-  const limit = state.showAll || listed.findIndex((run) => run.run_id === state.selectedRunId) >= GROUP_ROWS ? Infinity : GROUP_ROWS;
+  const limit = id === "recent" || state.showAll || listed.findIndex((run) => run.run_id === state.selectedRunId) >= GROUP_ROWS ? Infinity : GROUP_ROWS;
   const more = listed.length > limit ? `<button type="button" class="more-button" data-action="show-all">Show all ${listed.length}</button>` : "";
   const row = (run) => runRow(run, inIgnis(records[run.run_id]) ? `${IGNIS_MARK}In the Ignis sandbox` : "");
   const body = id === "recent" ? recentCard(limit) : id === "safety" ? safetyCard(records, limit) : `<div class="runs-card">${runs.length ? runs.slice(0, limit).map(row).join("") : emptyRuns(state.loading ? "Loading runs…" : meta.empty)}</div>`;
@@ -473,10 +496,22 @@ function groupSection(id, records) {
 const emptyRuns = (title, hint = "") => `<div class="empty-state"><strong>${title}</strong>${hint ? `<span>${hint}</span>` : ""}</div>`;
 
 function recentCard(limit) {
-  const m = metrics();
+  if (state.loading && !state.runs.length) return `<div class="runs-card">${emptyRuns("Loading runs…")}</div>`;
+  const recent = state.recent || {};
   const matches = filteredRuns();
   const runs = matches.slice(0, limit);
-  return state.loading && !state.runs.length ? `<div class="runs-card">${emptyRuns("Loading runs…")}</div>` : `<section class="runs-card"><div class="runs-toolbar"><div class="filter-tabs">${filterTab("all", "All runs", state.runs.length)}${filterTab("active", "Active", m.active)}${filterTab("attention", "Attention", m.attention)}${filterTab("recovered", "Recovered", m.recovered)}</div><label class="search-box">${icon("search")}<input id="run-search" placeholder="Search runs" value="${esc(state.query)}"/></label></div><div class="run-list">${runs.length ? runs.map((run) => runRow(run)).join("") : `<div class="empty-state"><div>${icon("search")}</div><strong>No matching runs</strong><span>Try a different search or filter.</span></div>`}</div><div class="table-footer"><span>Showing ${runs.length} of ${state.runs.length} runs</span><button class="pagination-button">1</button><button class="pagination-button muted-page">2</button><button class="pagination-button muted-page">${icon("arrow")}</button></div></section>`;
+  const filtered = filtersActive(state.runFilters);
+  const searching = Boolean(state.query.trim());
+  const cursor = recentCursor();
+  const total = state.demoMode ? state.runs.length : state.metrics?.runs_total;
+  const statuses = STATUS_OPTIONS.map(([value, text]) => `<option value="${value}" ${state.runFilters.status === value ? "selected" : ""}>${text}</option>`).join("");
+  const body = recent.loading ? emptyRuns("Loading runs…")
+    : recent.error ? `<div class="empty-state" role="alert"><strong>Couldn’t load these runs</strong><span>${esc(recent.error)}</span><button type="button" class="outline-button small" data-action="apply-run-filters">${icon("refresh")} Try again</button></div>`
+    : runs.length ? runs.map((run) => runRow(run)).join("")
+    : `<div class="empty-state"><div>${icon("search")}</div><strong>${filtered || searching ? "No matching runs" : "No runs yet"}</strong><span>${filtered || searching ? "Try a different search or filter." : "Runs appear here once a deploy fails."}</span></div>`;
+  const more = cursor && !recent.loading && !recent.error ? `<button type="button" class="outline-button small" data-action="load-more" ${recent.loadingMore ? "disabled" : ""}>${recent.loadingMore ? "Loading…" : "Load more runs"}</button>` : "";
+  const clear = filtered ? `<button type="button" class="link-button" data-action="clear-run-filters">Clear filters</button>` : "";
+  return `<section class="runs-card"><div class="runs-toolbar"><div class="run-filters"><label class="filter-field">Repository<input id="run-repo" placeholder="owner/name or name" value="${esc(state.runFilters.repo)}" autocomplete="off" spellcheck="false"/></label><label class="filter-field">Status<select id="run-status">${statuses}</select></label>${clear}</div><label class="search-box">${icon("search")}<input id="run-search" placeholder="Search loaded runs" aria-label="Search loaded runs" value="${esc(state.query)}"/></label></div><div class="run-list">${body}</div><div class="table-footer"><span>${footerNote({ shown: runs.length, total, filtered, hasMore: Boolean(cursor), searching })}</span>${more}</div></section>`;
 }
 
 function safetyCard(records, limit) {
@@ -497,7 +532,7 @@ const investigateButton = () => `<button class="primary-button" data-action="new
 function openView(view, animate) {
   if (view === state.view) { document.querySelector(".main-content").scrollTo({ top: 0 }); return; }
   state.animateView = animate;
-  window.location.hash = view === "integrations" ? "#integrations" : viewHash(view);
+  window.location.hash = view === "integrations" ? "#integrations" : view === "settings" ? "#settings" : viewHash(view);
 }
 
 window.addEventListener("hashchange", () => {
@@ -505,6 +540,7 @@ window.addEventListener("hashchange", () => {
   if (next === state.view) return;
   // Replacing the shell drops focus; someone navigating from the sidebar stays there.
   const fromNav = Boolean(document.activeElement?.closest(".nav"));
+  if (next !== "settings") state.settings.token = null;
   state.view = next;
   state.showAll = false;
   render();
@@ -550,7 +586,7 @@ function render() {
       <aside class="sidebar" id="sidebar">
         <div class="brand"><img class="brand-mark" src="/brands/raphael-white.svg" alt="" aria-hidden="true"><div class="brand-text"><strong>raphael</strong><span>deployment intelligence</span></div><button type="button" class="icon-button sidebar-toggle" id="sidebar-toggle" aria-label="Toggle sidebar" aria-controls="sidebar" aria-expanded="${!state.sidebarCollapsed}" data-tip="${toggleTip()}" data-tip-always>${icon("sidebar")}</button></div>
         ${workspaceSwitcher()}
-        <nav class="nav"><div class="nav-label">Workspace</div>${overviewNav(view, records)}${navItem("Integrations", "plug", "", "integrations", view)}</nav>
+        <nav class="nav"><div class="nav-label">Workspace</div>${overviewNav(view, records)}${navItem("Integrations", "plug", "", "integrations", view)}${navItem("Settings", "settings", "", "settings", view)}</nav>
         <div class="sidebar-footer"><button type="button" class="user-row" id="profile-trigger-side" popovertarget="profile-menu" aria-haspopup="dialog" aria-expanded="false" aria-label="Profile: ${esc(user.name)}" data-tip="${esc(user.name)}"><span class="user-avatar" aria-hidden="true">${esc(user.initials)}</span><span class="user-text"><strong>${esc(user.name)}</strong><span title="${esc([user.role, user.session].filter(Boolean).join(" · "))}">${esc(user.role)}</span></span><span class="chevron" aria-hidden="true">⌄</span></button></div>
       </aside>
       <main class="main-content ${state.noInstallation ? "no-installation" : ""}" tabindex="-1">
@@ -560,7 +596,7 @@ function render() {
         </section>
       </main>
     </div>
-    ${state.toast ? `<div class="toast ${state.toast.kind}"><span>${state.toast.kind === "success" ? icon("check") : icon("alert")}</span>${esc(state.toast.message)}</div>` : ""}
+    ${state.toast ? `<div class="toast ${state.toast.kind}" role="${state.toast.kind === "error" ? "alert" : "status"}"><span>${state.toast.kind === "success" ? icon("check") : icon("alert")}</span>${esc(state.toast.message)}</div>` : ""}
     <div id="modal-root"></div>
   `;
   for (const [selector, top] of scrolled) { const node = document.querySelector(selector); if (node) node.scrollTop = top; }
@@ -569,6 +605,8 @@ function render() {
   // The page scrolls inside <main>; keep it focused so arrow and page keys still work.
   if (document.activeElement === document.body) document.querySelector(".main-content").focus({ preventScroll: true });
   bindEvents();
+  expireToast();
+  if (view === "settings") { bindSettings(); ensureSettings(); }
   if (view === "integrations") { integrations.bind(document.querySelector(".main-content")); integrations.ensureLoaded(); }
   mountChart();
   profileMenu.sync();
@@ -587,19 +625,23 @@ function toggleSidebar(button) {
 }
 
 // Demo values come from the sample runs; live values from GET /v1/metrics.
-function usageData() {
+function metricsSource() {
   if (state.demoMode) {
     const records = state.runs.map((run) => mockDetails[run.run_id]).filter(Boolean);
     return { metrics: demoMetrics(state.runs, records) };
   }
   return { metrics: state.metrics, error: state.metricsError };
 }
+const usageData = metricsSource;
 
 async function loadMetrics() {
   if (state.demoMode) return;
+  state.metricsLoading = true;
   try { state.metrics = await request("/v1/metrics"); state.metricsError = ""; }
   catch (error) { state.metricsError = error.message || "request failed"; }
+  state.metricsLoading = false;
   profileMenu.refresh();
+  if (state.view === "overview") render();
 }
 
 // Live mode: the list rows are summaries, so fetch the full record for the
@@ -608,7 +650,7 @@ const detailCache = createDetailCache((runId) => request(`/v1/runs/${encodeURICo
 
 function selectedDetail() {
   if (state.demoMode) return mockDetails[state.selectedRunId] || state.runs.find((run) => run.run_id === state.selectedRunId) || mockDetails[mockRuns[0].run_id];
-  const summary = state.runs.find((run) => run.run_id === state.selectedRunId) || state.runs[0];
+  const summary = knownRuns().find((run) => run.run_id === state.selectedRunId) || state.runs[0];
   if (!summary) return null;
   state.selectedRunId = summary.run_id;
   const key = detailKey(summary.run_id, summary.updated_at);
@@ -640,7 +682,7 @@ function runRow(run, note = "") {
 
 function detailPanel(run) {
   if (!run) return `<div class="detail-empty">Select a run to inspect its evidence.</div>`;
-  return `<div class="detail-header"><div><h2>${esc(run.repository.owner)}/${esc(run.repository.name)}</h2><p class="detail-id">${esc(run.run_id)} <span>·</span> ${esc(run.commit_sha.slice(0, 12))}</p></div><button class="icon-button">${icon("more")}</button></div><div class="detail-actions">${run.status === "running" ? `<button class="outline-button small" data-action="escalate" data-run="${run.run_id}" ${operatorOnly()}>Hand to a person</button>` : `<button class="outline-button small" data-action="retry" data-run="${run.run_id}" ${operatorOnly()}>${icon("refresh")} Try again</button>`}<button class="primary-button small" data-action="feedback" data-run="${run.run_id}" ${operatorOnly()}>Rate the outcome</button></div>${canOperate() ? "" : `<p class="role-note">View only. Trying again, handing off and rating need the operator role on ${esc(currentTenant()?.github_login || "this workspace")}.</p>`}<div class="detail-status-row"><div>${statusBadge(run.status)}</div><span>Updated ${formatDate(run.updated_at)}</span></div>${run.detail_state ? detailLoadNotice(run) : renderRunSections(run, { delivery: run.pull_request_url ? deliveryBlock(run) : "" })}<div class="detail-footer"><span>Created ${formatDate(run.created_at)}</span><button class="link-button">Open audit log ${icon("arrow")}</button></div>`;
+  return `<div class="detail-header"><div><h2>${esc(run.repository.owner)}/${esc(run.repository.name)}</h2><p class="detail-id">${esc(run.run_id)} <span>·</span> ${esc(run.commit_sha.slice(0, 12))}</p></div><button class="icon-button">${icon("more")}</button></div>${actionBarMarkup(run, { operator: canOperate(), icons: { refresh: icon("refresh"), copy: icon("copy") }, workspace: currentTenant()?.github_login || "this workspace" })}<div class="detail-status-row"><div>${statusBadge(run.status)}</div><span>Updated ${formatDate(run.updated_at)}</span></div>${run.detail_state ? detailLoadNotice(run) : dryRunNoticeMarkup(run) + renderRunSections(run, { delivery: run.pull_request_url ? deliveryBlock(run) : "" })}<div class="detail-footer"><span>Created ${formatDate(run.created_at)}</span><button class="link-button">Open audit log ${icon("arrow")}</button></div>`;
 }
 
 function deliveryBlock(run) {
@@ -660,24 +702,103 @@ function bindEvents() {
   document.querySelectorAll("[data-filter]").forEach((el) => el.addEventListener("click", () => { state.filter = el.dataset.filter; render(); }));
   const search = document.querySelector("#run-search");
   if (search) search.addEventListener("input", (event) => { state.query = event.target.value; render(); const input = document.querySelector("#run-search"); input?.focus(); input?.setSelectionRange(state.query.length, state.query.length); });
+  document.querySelector("#run-repo")?.addEventListener("change", (event) => { state.runFilters.repo = event.target.value; applyRunFilters("#run-repo"); });
+  document.querySelector("#run-status")?.addEventListener("change", (event) => { state.runFilters.status = event.target.value; applyRunFilters("#run-status"); });
   document.querySelectorAll("[data-action]").forEach((el) => el.addEventListener("click", () => handleAction(el.dataset.action, el.dataset.run)));
   document.querySelector("[data-tenant-select]")?.addEventListener("change", (event) => switchTenant(event.target.value));
 }
 
+let recentSeq = 0;
+
+// Fetch Recent runs from the server with the current filters, or the next page of them.
+async function loadRecent(append = false) {
+  const filters = state.runFilters;
+  if (state.demoMode) { state.recent = filtersActive(filters) ? { runs: state.runs.filter((run) => matchesFilters(run, filters)), cursor: null } : null; render(); return; }
+  const base = state.recent || { runs: filtersActive(filters) ? [] : state.runs, cursor: state.runsCursor };
+  if (append && !base.cursor) return;
+  const mine = ++recentSeq;
+  state.recent = append ? { ...base, loadingMore: true, error: "" } : { runs: [], cursor: null, loading: true };
+  render();
+  try {
+    const page = await request(runsQuery(filters, append ? base.cursor : null));
+    if (mine !== recentSeq) return;
+    state.recent = { runs: append ? appendRuns(base.runs, page.runs || []) : page.runs || [], cursor: page.next_cursor || null };
+  } catch (error) {
+    if (mine !== recentSeq) return;
+    state.recent = append ? { ...base, error: error.message || "Request failed" } : { runs: [], cursor: null, error: error.message || "Request failed" };
+  }
+  render();
+}
+
+// Back to the first page of every run, e.g. after a refresh, a tenant switch or cleared filters.
+function resetRecent() { recentSeq += 1; state.recent = null; state.runsCursor = null; }
+
+async function applyRunFilters(focusSelector) {
+  if (!filtersActive(state.runFilters)) { recentSeq += 1; state.recent = null; render(); }
+  else await loadRecent(false);
+  const field = document.querySelector(focusSelector);
+  field?.focus({ preventScroll: true });
+  if (field?.setSelectionRange && field.type === "text") field.setSelectionRange(field.value.length, field.value.length);
+}
+
 async function handleAction(action, runId) {
+  if (action === "load-more") return loadRecent(true);
+  if (action === "apply-run-filters") return applyRunFilters("#run-repo");
+  if (action === "clear-run-filters") { state.runFilters = { repo: "", status: "" }; return applyRunFilters("#run-repo"); }
+  if (action === "reload-metrics") { await loadMetrics(); return render(); }
   if (action === "refresh") { if (state.view === "integrations") integrations.load(); return loadRuns(); }
   if (action === "show-all") { const shown = document.querySelectorAll(".group-section .run-row").length; state.showAll = true; render(); document.querySelectorAll(".group-section .run-row")[shown]?.focus({ preventScroll: true }); return; }
   if (action === "reload-session") return window.location.reload();
   if (action === "new-run") return openCreateModal();
   if (!runId) return;
   if (action === "feedback") return openFeedbackModal(runId);
-  const verb = action === "retry" ? "retry" : "escalate";
+  if (action === "copy-fix") return copyFix(runId);
+  if (action === "cancel") return openCancelModal(runId);
+  return runVerb(runId, action === "retry" ? "retry" : "escalate");
+}
+
+function toastError(error, verb) { state.toast = { kind: "error", message: actionErrorMessage(error, verb) }; render(); }
+
+// Retry, hand to a person and cancel. A retry opens the run it started.
+async function runVerb(runId, verb) {
   try {
-    await apiAction(runId, verb);
-    const done = verb === "retry" ? "Trying again" : "Handed to a person";
-    state.toast = { kind: "success", message: state.demoMode ? `Demo only: ${done.toLowerCase()} for ${runId}` : `${done}: ${runId}` };
-    await loadRuns(false);
-  } catch (error) { state.toast = { kind: "error", message: error.message || "Action could not be completed" }; render(); }
+    const response = await apiAction(runId, verb);
+    const done = actionSuccessMessage(verb, response, runId);
+    state.toast = { kind: "success", message: state.demoMode ? `Demo only: ${done}` : done };
+    await loadRuns(false, false);
+    if (verb === "retry" && response?.result_run_id) showRun(response.result_run_id);
+  } catch (error) { toastError(error, verb); }
+}
+
+// Open a run in the group that holds it, with nothing filtering it out.
+function showRun(runId) {
+  const run = knownRuns().find((item) => item.run_id === runId);
+  state.filter = "all";
+  state.query = "";
+  state.runFilters = { repo: "", status: "" };
+  resetRecent();
+  state.selectedRunId = runId;
+  state.revealRun = true;
+  const view = run ? groupOf(run) : "recent";
+  if (state.view === view) { render(); return; }
+  openView(view, true);
+}
+
+async function copyFix(runId) {
+  const run = knownRuns().find((item) => item.run_id === runId);
+  const record = state.demoMode ? mockDetails[runId] : detailCache.get(detailKey(runId, run?.updated_at));
+  const fix = deliveryPatch(record);
+  if (!fix) { state.toast = { kind: "error", message: NO_FIX_NOTE }; return render(); }
+  const ok = await copyText(fix);
+  state.toast = ok ? { kind: "success", message: "Fix copied" } : { kind: "error", message: "The browser blocked copying. Select the diff in the run and copy it by hand." };
+  render();
+}
+
+function openCancelModal(runId) {
+  document.querySelector("#modal-root").innerHTML = `<div class="modal-backdrop"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><button class="modal-close" data-close aria-label="Close">×</button><h2 id="modal-title">Cancel this run?</h2><p class="modal-copy">Raphael stops investigating ${esc(runId)} and the run ends as cancelled. It can’t be resumed, but you can retry it afterwards as a new run.</p><div class="modal-actions"><button type="button" class="outline-button" data-close>Keep running</button><button type="button" class="primary-button" data-confirm-cancel>Cancel run</button></div></div></div>`;
+  document.querySelectorAll("[data-close]").forEach((el) => el.addEventListener("click", closeModal));
+  document.querySelector("[data-confirm-cancel]")?.addEventListener("click", () => { closeModal(); runVerb(runId, "cancel"); });
+  document.querySelector("[data-confirm-cancel]")?.focus();
 }
 
 function openFeedbackModal(runId) {
@@ -688,7 +809,7 @@ function openFeedbackModal(runId) {
   document.querySelector("#modal-root").innerHTML = `<div class="modal-backdrop"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><button class="modal-close" data-close aria-label="Close">×</button><h2 id="modal-title">How did this fix land?</h2><p class="modal-copy">Your verdict joins the audit trail and learning set. It doesn’t merge or publish anything.</p><div class="feedback-options">${choices.map(([value, name, text]) => `<button type="button" data-feedback="${value}" aria-pressed="false">${icon(name)}${text}</button>`).join("")}</div><textarea id="feedback-notes" aria-label="Notes for your team" placeholder="Optional notes for your team"></textarea><button class="primary-button full" data-submit-feedback="${esc(runId)}">Send verdict</button></div></div>`;
   document.querySelector("[data-close]")?.addEventListener("click", closeModal);
   document.querySelectorAll("[data-feedback]").forEach((button) => button.addEventListener("click", () => { document.querySelectorAll("[data-feedback]").forEach((b) => { b.classList.remove("selected"); b.setAttribute("aria-pressed", "false"); }); button.classList.add("selected"); button.setAttribute("aria-pressed", "true"); button.dataset.selected = "true"; }));
-  document.querySelector("[data-submit-feedback]")?.addEventListener("click", async (event) => { const chosen = document.querySelector("[data-feedback].selected")?.dataset.feedback; if (!chosen) return; try { await apiAction(event.target.dataset.submitFeedback, "feedback", chosen, document.querySelector("#feedback-notes")?.value); state.toast = { kind: "success", message: state.demoMode ? "Demo only: verdict not sent" : "Verdict recorded" }; closeModal(); render(); } catch (error) { state.toast = { kind: "error", message: error.message }; render(); } });
+  document.querySelector("[data-submit-feedback]")?.addEventListener("click", async (event) => { const chosen = document.querySelector("[data-feedback].selected")?.dataset.feedback; if (!chosen) return; try { await apiAction(event.target.dataset.submitFeedback, "feedback", chosen, document.querySelector("#feedback-notes")?.value); state.toast = { kind: "success", message: state.demoMode ? "Demo only: verdict not sent" : "Verdict recorded" }; closeModal(); render(); } catch (error) { toastError(error, "feedback"); } });
 }
 
 function openCreateModal() {
@@ -741,12 +862,14 @@ function hasRole(needed) { return state.me ? roleAllows(currentTenant()?.role, n
 function canOperate() { return hasRole("operator"); }
 function operatorOnly() { return canOperate() ? "" : `disabled title="Needs the operator role"`; }
 
-function switchTenant(tenantId) {
+function switchTenant(tenantId, from = "[data-tenant-select]") {
   if (!applyTenantSwitch({ state, cache: detailCache, storage: { setItem: (key, value) => localStorage.setItem(key, value) }, tenantId })) return;
   profileMenu.setUser(currentUser());
   integrations.reset();
+  resetRecent();
+  state.settings = { safety: null, token: null, deleting: null };
   // Re-rendering replaces the select; keep keyboard focus on it across the reload.
-  const refocus = () => document.querySelector("[data-tenant-select]")?.focus({ preventScroll: true });
+  const refocus = () => document.querySelector(from)?.focus({ preventScroll: true });
   loadRuns().then(refocus);
   refocus();
 }
@@ -776,25 +899,111 @@ async function request(path, options = {}) {
   const response = await fetch(`${API_BASE}${target}`, { ...options, headers });
   if (PROXIED && response.status === 401) { window.location.assign("/auth/login/"); await new Promise(() => {}); }
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(payload?.error?.message || payload?.message || `Request failed (${response.status})`);
+  if (!response.ok) {
+    const failure = new Error(payload?.error?.message || payload?.message || `Request failed (${response.status})`);
+    Object.assign(failure, { status: response.status, code: payload?.error?.code, payload, retryAfter: parseRetryAfter(response.headers.get("retry-after")) });
+    throw failure;
+  }
   return payload;
 }
 
-async function loadRuns(showLoading = true) {
+async function loadRuns(showLoading = true, announce = true) {
   if (showLoading) { state.loading = true; render(); }
   if (DEMO) { state.loading = false; state.toast = { kind: "success", message: "Demo data refreshed" }; render(); return; }
   if (!API_BASE) { runsFailed(state, new Error("This console build has no core URL (VITE_RAPHAEL_API_URL).")); state.loading = false; render(); return; }
-  try { const payload = await request("/v1/runs?limit=100"); runsLoaded(state, payload.runs || []); state.toast = { kind: "success", message: "Runs refreshed" }; } catch (error) { if (state.noInstallation) { state.runs = []; state.loadError = ""; return; } runsFailed(state, error); state.toast = { kind: "error", message: "Couldn’t reach Raphael core" }; } finally { state.loading = false; render(); }
+  try { const payload = await request("/v1/runs?limit=100"); runsLoaded(state, payload.runs || []); state.runsCursor = payload.next_cursor || null; if (filtersActive(state.runFilters)) loadRecent(false); else state.recent = null; if (announce) state.toast = { kind: "success", message: "Runs refreshed" }; loadMetrics(); } catch (error) { if (state.noInstallation) { state.runs = []; state.loadError = ""; return; } runsFailed(state, error); state.toast = { kind: "error", message: "Couldn’t reach Raphael core" }; } finally { state.loading = false; render(); }
 }
 
 async function apiAction(runId, verb, outcome, notes) {
-  if (DEMO) { const run = state.runs.find((item) => item.run_id === runId); if (run && verb === "escalate") run.status = "escalated"; if (run && verb === "retry") run.status = "running"; return { run_id: runId, status: run?.status }; }
+  if (DEMO) {
+    const run = state.runs.find((item) => item.run_id === runId);
+    if (run && verb === "escalate") run.status = "escalated";
+    if (run && verb === "cancel") run.status = "cancelled";
+    // A retry starts a new run and leaves the original as it was.
+    if (run && verb === "retry") {
+      const child = { ...run, run_id: `run-retry-${Math.random().toString(16).slice(2, 8)}`, status: "pending", parent_run_id: runId, created_at: new Date().toISOString(), updated_at: new Date().toISOString(), terminal_reason: null };
+      state.runs.unshift(child);
+      mockDetails[child.run_id] = { ...(mockDetails[runId] || run), ...child, publish: undefined };
+      return { verb, source_run_id: runId, result_run_id: child.run_id, status: child.status };
+    }
+    return { verb, source_run_id: runId, result_run_id: runId, status: run?.status };
+  }
   return request(`/v1/runs/${encodeURIComponent(runId)}/actions`, { method: "POST", body: JSON.stringify({ verb, action_id: crypto.randomUUID(), ...(outcome ? { outcome } : {}), ...(notes ? { notes } : {}) }) });
 }
 
 async function apiCreate(body) {
   if (DEMO) { const run = { run_id: `run-manual-${Math.random().toString(16).slice(2, 8)}`, status: "pending", repository: body.repository, commit_sha: body.commit_sha, created_at: new Date().toISOString(), updated_at: new Date().toISOString(), failure_class: null, trigger_kind: body.trigger_kind }; state.runs.unshift(run); mockDetails[run.run_id] = { ...run, diagnosis: {}, evidence: [], audit_events: [] }; state.selectedRunId = run.run_id; return run; }
   return request("/v1/runs", { method: "POST", body: JSON.stringify(body) });
+}
+
+// --- Settings page ----------------------------------------------------------------
+function settingsPage() {
+  return settingsView({ me: state.me, tenant: currentTenant(), tenants: state.me?.tenants || [], tenantId: state.tenantId, session: currentUser().session, operator: canOperate(), demo: state.demoMode, proxied: PROXIED, safety: state.settings.safety, token: state.settings.token, deleting: state.settings.deleting });
+}
+
+// Safety checks load once per visit; they are operator-only, so other roles never ask.
+async function ensureSettings() {
+  if (!canOperate() || state.settings.safety) return;
+  state.settings.safety = { status: "loading" };
+  const safety = state.demoMode ? { status: "ready", verdict: demoVerdict } : await fetchSafety(request);
+  state.settings.safety = safety;
+  if (state.view === "settings") render();
+}
+
+const errorText = (error) => (error?.status === 429 ? actionErrorMessage(error) : error?.message || "Request failed");
+
+function bindSettings() {
+  document.querySelector("[data-tenant-select-settings]")?.addEventListener("change", (event) => switchTenant(event.target.value, "[data-tenant-select-settings]"));
+  document.querySelector("[data-settings-reload]")?.addEventListener("click", () => { state.settings.safety = null; render(); });
+  document.querySelector("[data-settings-reveal-token]")?.addEventListener("click", async () => {
+    state.settings.token = { status: "loading" };
+    render();
+    const result = state.demoMode ? { status: "ready", token: "demo-webhook-token" } : await fetchWebhookToken(request);
+    state.settings.token = result.status === "ready" ? { ...result, shown: true } : result;
+    if (state.view === "settings") render();
+    document.querySelector("[data-settings-copy-token], [data-settings-reveal-token]")?.focus({ preventScroll: true });
+  });
+  document.querySelector("[data-settings-hide-token]")?.addEventListener("click", () => { state.settings.token = null; render(); document.querySelector("[data-settings-reveal-token]")?.focus({ preventScroll: true }); });
+  document.querySelector("[data-settings-copy-token]")?.addEventListener("click", async () => {
+    const ok = await copyText(state.settings.token?.token || "");
+    state.toast = ok ? { kind: "success", message: "Webhook bearer copied" } : { kind: "error", message: "The browser blocked copying. Select the token and copy it by hand." };
+    render();
+  });
+  const confirm = document.querySelector("[data-delete-confirm]");
+  confirm?.addEventListener("input", (event) => {
+    state.settings.deleting = { typed: event.target.value };
+    document.querySelector("[data-delete-submit]").disabled = !deleteReady(event.target.value, state.tenantId);
+  });
+  document.querySelector("[data-settings-delete]")?.addEventListener("submit", (event) => { event.preventDefault(); deleteWorkspaceData(); });
+}
+
+async function deleteWorkspaceData() {
+  const typed = state.settings.deleting?.typed || "";
+  if (!deleteReady(typed, state.tenantId)) return;
+  state.settings.deleting = { typed, busy: true };
+  render();
+  try {
+    if (state.demoMode) { state.settings.deleting = null; state.toast = { kind: "success", message: "Demo only: nothing was deleted" }; return render(); }
+    const result = await request("/v1/tenant", { method: "DELETE", body: JSON.stringify({ confirm: state.tenantId }) });
+    state.toast = { kind: "success", message: `Deleted: ${deleteSummary(result)}. Signing you out.` };
+    render();
+    // The core ended this workspace's sessions; clear the cookie here and go to the front page.
+    await fetch("/auth/logout/", { method: "POST" }).catch(() => {});
+    window.location.assign("/");
+  } catch (error) {
+    state.settings.deleting = { typed, error: errorText(error) };
+    render();
+  }
+}
+
+let toastTimer = 0;
+let toastShown = null;
+// A message stays long enough to read, then goes; errors stay longer.
+function expireToast() {
+  if (!state.toast || toastShown === state.toast) return;
+  toastShown = state.toast;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { if (state.toast === toastShown) { state.toast = null; document.querySelector(".toast")?.remove(); } }, state.toast.kind === "error" ? 10000 : 5000);
 }
 
 window.addEventListener("keydown", (event) => { if (event.key === "Escape") closeModal(); });
