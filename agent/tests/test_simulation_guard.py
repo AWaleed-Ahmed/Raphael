@@ -61,6 +61,7 @@ def test_recorded_stub_still_runs_for_local_dev_and_tests(monkeypatch):
 
 def test_production_startup_rejects_demo_defaults(monkeypatch):
     monkeypatch.setenv("RAPHAEL_AUTH_SOURCE", "db")
+    monkeypatch.delenv("RAPHAEL_ALLOW_INSECURE_LOCAL", raising=False)
     monkeypatch.setenv("RAPHAEL_GITHUB_WEBHOOK_SECRET", "x")
     monkeypatch.setenv("RAPHAEL_WEBHOOK_TOKEN_SECRET", "0123456789abcdef0123")
     for name in ("RAPHAEL_IDENTITY_STORE", "RAPHAEL_AGENT_STORE", "RAPHAEL_DISPATCH_STATE"):

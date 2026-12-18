@@ -720,6 +720,8 @@ async function ensureTenant() {
     const response = await fetch(`${API_BASE}/v1/me/`, { headers: { Accept: "application/json" } });
     if (response.status === 401) { window.location.assign("/auth/login/"); await new Promise(() => {}); }
     const me = await response.json().catch(() => ({}));
+    // A core that is down or erroring is not "no installation": say so, and let a retry ask again.
+    if (!response.ok) { tenantReady = null; throw new Error(me?.error?.message || `Core answered ${response.status}`); }
     const chosen = pickTenant(me.tenants, storedTenant());
     try { if (chosen) localStorage.setItem(TENANT_KEY, chosen); else localStorage.removeItem(TENANT_KEY); } catch {}
     state.me = me; state.tenantId = chosen; state.noInstallation = !chosen;
