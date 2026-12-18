@@ -30,6 +30,7 @@ CORE_TABLES = (
     # Phase 4: generic tables for the remaining writers.
     "events",
     "kv",
+    "final_patches",
 )
 
 
