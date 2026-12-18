@@ -142,7 +142,16 @@ Then on the app's page: note **App ID**; **Client ID**; **Generate a new client 
 3. GitHub: app → **Install App** → choose your account → **Only select repositories**.
 4. App → **Advanced → Recent Deliveries**: the `installation` delivery must show **202**. Anything else: step "If something is wrong" below.
 5. Copy the installation id from the URL `github.com/settings/installations/<id>` into core's `RAPHAEL_GITHUB_INSTALLATION_ID`, then **redeploy core**.
-6. Open `CONSOLE`, **Sign in with GitHub**, you land on `/console/`. Create a **connector** (the console's connector controls; the API is `POST /v1/connectors`). The token is shown once; copy it. Your tenant id is `gh-<your GitHub account id>`.
+6. Open `CONSOLE`, **Sign in with GitHub**; you land on `/console/`. Your tenant id is `gh-<your GitHub account id>`.
+7. Create a **connector token**. The console at this commit has no connector screen (it is in the open console work), so use the API with your session: browser dev tools → Application → Cookies → copy the value of `raphael_session`, then:
+
+   ```bash
+   curl -s -X POST CORE/v1/connectors -H "Authorization: Bearer <raphael_session value>" \
+     -H "Content-Type: application/json" -d '{"label":"my cluster"}'
+   # {"connector_id":"…","tenant_id":"gh-…","label":"my cluster","token":"…"}  <- shown once
+   ```
+
+   This needs the operator role: the owner of a personal account, or an active admin of the organization.
 
 ## 6. Connect Ignis
 
@@ -156,7 +165,7 @@ export RAPHAEL_CONNECTOR_POLL_INTERVAL_MS=10000    # see known limit 2
 # the model for the fix loop stays here (BYOK): RAPHAEL_CONNECTOR_LLM_BASE_URL / _MODEL / key
 ```
 
-Use an Ignis build at `CONTRACTS_VERSION` (`contracts-v1.6.2` or later); the connector fix loop needs the `propose_and_validate` verb. After its first poll the connector's *last used* time appears in the console (or `GET /v1/connectors`).
+Use an Ignis build at `CONTRACTS_VERSION` (`contracts-v1.6.2` or later); the connector fix loop needs the `propose_and_validate` verb. After its first poll the connector's *last used* time appears in `GET /v1/connectors`.
 
 ## 7. Smoke test
 
@@ -176,7 +185,7 @@ curl -s -w " %{http_code}\n" CONSOLE/api/core/v1/runs/                          
 Then, in order:
 
 1. Sign in on the console; **Runs** loads (empty is fine), not demo data (demo shows runs named `run-kgroot-7f31`; if you see them the console was built without `/api/core`).
-2. The connector has a recent *last used* time.
+2. The connector has a recent *last used* time (`GET CORE/v1/connectors` with the same session bearer).
 3. Trigger one failing workflow in an installed repo whose manifests Ignis can reproduce. A run appears with a diagnosis (the local proof took seconds; a real cluster takes minutes). With the default dry-run settings the result is a *dry-run* PR link (a `/compare/…?raphael_dry_run=1` URL), which is the success state for this first pass.
 4. Only now, if you want real draft PRs: set `RAPHAEL_PARTNER_MODE=allowlist`, `RAPHAEL_PUBLISH_MODE=live`, `RAPHAEL_LIVE_PUBLISH_FAILURE_CLASSES=probe_misconfiguration`, redeploy core, repeat step 3.
 
@@ -203,12 +212,12 @@ Function logs: Vercel project → **Logs**.
 | --- | --- |
 | Undo a bad code deploy | Vercel → project → **Deployments** → a previous good deployment → **Instant Rollback** / **Promote to Production** (no rebuild; Hobby may only offer the previous deployment) |
 | Stop all publishing now | GitHub App → **Webhook → Active** off (stops intake). Fastest and needs no redeploy |
-| Stop one connector | Console → Connectors → revoke (it stops getting jobs at once) |
+| Stop one connector | `curl -X DELETE CORE/v1/connectors/<connector_id> -H "Authorization: Bearer <raphael_session>"` (it stops getting jobs at once) |
 | Stop opening PRs but keep diagnosing | set `RAPHAEL_PARTNER_MODE=dry_run` (or remove it) and redeploy core |
 | Undo a migration | Migrations are forward-only. Restore from `backup-before-raphael.sql` into a new project, or write a new migration. The older catalog migrations create tables in `public`; the Vercel-mode state is all under `raphael_core` |
 | Remove Raphael entirely | Uninstall the GitHub App; delete both Vercel projects; `drop schema raphael_core cascade` in the Supabase SQL editor |
 
-Secrets that leaked: rotate the webhook secret (GitHub app + core variable, redeploy), the client secret, or the private key at the GitHub App page; revoke connector tokens in the console; generate a new `CRON_SECRET`. Rotating `RAPHAEL_PATCH_ENCRYPTION_KEY` makes stored final patches unreadable, which only fails runs currently in flight.
+Secrets that leaked: rotate the webhook secret (GitHub app + core variable, redeploy), the client secret, or the private key at the GitHub App page; revoke connector tokens (`DELETE /v1/connectors/<id>`); generate a new `CRON_SECRET`. Rotating `RAPHAEL_PATCH_ENCRYPTION_KEY` makes stored final patches unreadable, which only fails runs currently in flight.
 
 ## What was proven before you deploy
 
