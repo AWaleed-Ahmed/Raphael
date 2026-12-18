@@ -127,6 +127,11 @@ def accept_normalized_event(
         store.append_decision(decision)
         return decision, None
 
+    # Daily per-tenant cap; counts only runs that are actually accepted.
+    from raphael_agent.quotas import consume_run_quota
+
+    consume_run_quota(tenant_id)
+
     run = initial_run_state(seed, sandbox_mode=sandbox_mode)
     run["failure_fingerprint"] = fingerprint
     if seed.get("correlation"):

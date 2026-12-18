@@ -22,6 +22,7 @@ from raphael_agent.ingest.normalize import normalize_failed_run_event
 from raphael_agent.ingest.policy import IngestPolicyConfig
 from raphael_agent.ingest.service import accept_normalized_event
 from raphael_agent.schema_util import for_run_record_validation, validate_agent
+from raphael_agent.quotas import RateLimited
 from raphael_agent.store import RunStore
 from raphael_agent.telemetry_supabase import record_run_outcome
 from raphael_agent.timeutil import utc_now
@@ -362,6 +363,8 @@ def create_run(
             raw_payload=body,
             sandbox_mode=str(sandbox_mode),
         )
+    except RateLimited:
+        raise
     except Exception as exc:  # noqa: BLE001
         raise RunApiError("invalid_request", str(exc)) from exc
 
