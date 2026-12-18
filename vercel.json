@@ -1,15 +1,22 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "installCommand": "true",
   "functions": {
     "api/index.py": {
       "maxDuration": 60,
-      "excludeFiles": "{frontend/**,docs/**,e2e/**,evals/**,models/**,interface/**,sandbox/**,supabase/**,tools/**,agent/tests/**,dispatch/tests/**,**/__pycache__/**,*.md}"
+      "excludeFiles": "{frontend/**,node_modules/**,.git/**,docs/**,e2e/**,evals/**,models/**,interface/**,sandbox/**,supabase/**,tools/**,agent/tests/**,dispatch/tests/**,**/__pycache__/**,*.md}"
     }
   },
   "rewrites": [
-    { "source": "/(.*)", "destination": "/api/index" }
+    {
+      "source": "/(.*)",
+      "destination": "/api/index"
+    }
   ],
   "crons": [
-    { "path": "/v1/internal/keepalive", "schedule": "17 9 * * *" }
+    {
+      "path": "/v1/internal/keepalive",
+      "schedule": "17 9 * * *"
+    }
   ]
 }

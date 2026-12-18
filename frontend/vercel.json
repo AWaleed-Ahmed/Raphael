@@ -1,5 +1,5 @@
 {
   "framework": "nextjs",
-  "buildCommand": "npm run build",
+  "buildCommand": "VITE_RAPHAEL_API_URL=/api/core npm run build",
   "devCommand": "npm run dev"
 }
