@@ -81,3 +81,9 @@ htmlcov/
 interface/IDE/out/
 *.vsix
 e2e/secret-coverage-out/
+
+# Local agent and assistant files (never publish)
+Claude outputs/
+GEMINI.md
+AGENTS.md
+!frontend/AGENTS.md
