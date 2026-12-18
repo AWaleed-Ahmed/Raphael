@@ -8,6 +8,7 @@ import os
 from typing import Any
 
 from raphael_agent.access import InterfacePrincipal
+from raphael_agent.production import WEBHOOK_PREFIX, webhook_principal
 from raphael_agent.identity import SESSION_PREFIX, IdentityStore, open_identity_store, db_only
 
 from starlette.requests import Request
@@ -57,9 +58,33 @@ def principal(request: Request) -> InterfacePrincipal | None:
     return identity if isinstance(identity, InterfacePrincipal) else None
 
 
+def source_ip(request: Request) -> str:
+    """Caller address for per-IP limits; honours X-Forwarded-For only behind a trusted proxy."""
+    from raphael_agent.production import trusted_tls_front
+
+    if trusted_tls_front():
+        forwarded = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip().lower()
+        if forwarded:
+            return forwarded
+    return client_host(request) or "unknown"
+
+
+def enforce_transport(request: Request) -> JSONResponse | None:
+    """Production profile: refuse requests a TLS-terminating proxy saw arrive over plain HTTP."""
+    if not db_only() or is_loopback_host(client_host(request)):
+        return None
+    proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
+    if proto == "http":
+        return _error("https_required", "this endpoint is only served over HTTPS", status=400)
+    return None
+
+
 def check_interface_auth(
-    request: Request, role: str | None = None
+    request: Request, role: str | None = None, *, webhook: bool = False
 ) -> JSONResponse | None:
+    insecure_transport = enforce_transport(request)
+    if insecure_transport is not None:
+        return insecure_transport
     raw = os.environ.get("RAPHAEL_INTERFACE_TOKENS", "").strip()
     token = interface_token()
     bearer = bearer_from_request(request)
@@ -73,6 +98,11 @@ def check_interface_auth(
         identity = InterfacePrincipal(
             claims["tenant_id"], claims["role"], tuple(claims["repositories"])
         )
+    elif webhook and bearer.startswith(WEBHOOK_PREFIX):
+        # Per-tenant webhook bearer: valid on the ingest webhook routes only.
+        identity = webhook_principal(bearer)
+        if identity is None:
+            return _error("unauthorized", "invalid webhook credentials", status=401)
     elif db_only():
         # Production profile: env tokens and the insecure-local bypass are off.
         return _error("unauthorized", "invalid credentials", status=401)

@@ -14,8 +14,10 @@ from starlette.routing import Route
 from raphael_agent.http_api.auth import (
     check_interface_auth,
     client_host,
+    enforce_transport,
     error_envelope,
     insecure_local,
+    source_ip,
     principal,
     scoped_run,
     scope_key,
@@ -32,6 +34,7 @@ from raphael_agent.ingest import (
 )
 from raphael_agent.ingest.dispatch_bridge import bridge_enabled, submit_to_dispatch
 from raphael_agent.ingest.policy import IngestPolicyConfig
+from raphael_agent.quotas import RateLimited, enforce
 from raphael_agent.runs import RunApiError, apply_run_action, create_run, list_runs
 from raphael_agent.store import open_run_store
 
@@ -72,7 +75,47 @@ def _ignored_trigger_kind(event_name: str) -> str:
     }.get(event_name, "manual")
 
 
+def rate_limited_response(exc: RateLimited) -> JSONResponse:
+    response = error_envelope(exc.code, exc.message, status=429, retryable=True)
+    response.headers["Retry-After"] = str(exc.retry_after)
+    return response
+
+
+def guarded(handler):
+    """Map ``RateLimited`` raised anywhere in a handler to 429 with ``Retry-After``."""
+    import functools
+
+    @functools.wraps(handler)
+    async def wrapper(request: Request) -> JSONResponse:
+        try:
+            return await handler(request)
+        except RateLimited as exc:
+            return rate_limited_response(exc)
+
+    return wrapper
+
+
+def _intake_auth(request: Request) -> JSONResponse | None:
+    """Shared front door of the non-GitHub ingest webhooks: IP limit, credentials, tenant limit."""
+    enforce("webhook_ip", source_ip(request))
+    denied = check_interface_auth(request, "producer", webhook=True)
+    if denied is not None:
+        return denied
+    identity = principal(request)
+    if identity is not None:
+        enforce("webhook_tenant", identity.tenant_id)
+    return None
+
+
 async def health(_: Request) -> JSONResponse:
+    from raphael_agent.production import production_problems
+
+    problems = production_problems()
+    if problems:
+        # Fail loudly: a production profile with a missing secret is not healthy.
+        return JSONResponse(
+            {"ok": False, "service": "raphael-agent", "problems": problems}, status_code=503
+        )
     return JSONResponse({"ok": True, "service": "raphael-agent", "phase": "phase6-dual-path"})
 
 
@@ -170,10 +213,13 @@ async def list_runs_http(request: Request) -> JSONResponse:
     return JSONResponse(payload)
 
 
+@guarded
 async def create_run_http(request: Request) -> JSONResponse:
     denied = check_interface_auth(request, "producer")
     if denied is not None:
         return denied
+    if principal(request) is not None:
+        enforce("runs_create", principal(request).tenant_id)
     try:
         body = await request.json()
     except Exception:  # noqa: BLE001
@@ -215,17 +261,22 @@ async def create_run_http(request: Request) -> JSONResponse:
         )
     except RunApiError as exc:
         return error_envelope(exc.code, exc.message, status=exc.status)
+    except RateLimited:
+        raise
     except Exception as exc:  # noqa: BLE001
         return error_envelope("invalid_request", str(exc), status=400)
     status = 200 if result.get("idempotent_replay") else 201
     return JSONResponse(result, status_code=status)
 
 
+@guarded
 async def run_action_http(request: Request) -> JSONResponse:
     denied = check_interface_auth(request, "operator")
     if denied is not None:
         return denied
     run_id = request.path_params["run_id"]
+    if principal(request) is not None:
+        enforce("run_action", principal(request).tenant_id)
     try:
         body = await request.json()
     except Exception:  # noqa: BLE001
@@ -242,6 +293,8 @@ async def run_action_http(request: Request) -> JSONResponse:
         )
     except RunApiError as exc:
         return error_envelope(exc.code, exc.message, status=exc.status)
+    except RateLimited:
+        raise
     except Exception as exc:  # noqa: BLE001
         return error_envelope("invalid_request", str(exc), status=400)
     return JSONResponse(result, status_code=200)
@@ -348,10 +401,12 @@ async def list_connectors_http(request: Request) -> JSONResponse:
     return JSONResponse({"connectors": open_identity_store().list_connectors(tenant)})
 
 
+@guarded
 async def create_connector_http(request: Request) -> JSONResponse:
     tenant, denied = _connector_tenant(request, "operator")
     if denied is not None:
         return denied
+    enforce("connector_create", tenant)
     try:
         body = await request.json() if await request.body() else {}
     except Exception:  # noqa: BLE001
@@ -384,6 +439,46 @@ async def revoke_connector_http(request: Request) -> JSONResponse:
     return JSONResponse({"connector_id": connector_id, "revoked": True})
 
 
+@guarded
+async def delete_tenant_http(request: Request) -> JSONResponse:
+    """Operator-initiated erasure of the signed-in tenant's data (runs, evidence, feedback, connectors, sessions)."""
+    import asyncio
+
+    from raphael_agent.tenant_data import delete_tenant_data
+
+    tenant, denied = _connector_tenant(request, "operator")
+    if denied is not None:
+        return denied
+    enforce("tenant_delete", tenant)
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001
+        body = None
+    if not isinstance(body, dict) or body.get("confirm") != tenant:
+        return error_envelope(
+            "invalid_request", "send {\"confirm\": \"<tenant_id>\"} to confirm deletion", status=400
+        )
+    counts = await asyncio.to_thread(delete_tenant_data, tenant, store=_store())
+    return JSONResponse(
+        {"tenant_id": tenant, "deleted": True, "counts": counts}, headers={"Cache-Control": "no-store"}
+    )
+
+
+async def webhook_token_http(request: Request) -> JSONResponse:
+    """The tenant's bearer for the Alertmanager, Datadog, CloudWatch and k8s webhooks."""
+    from raphael_agent.production import webhook_token_for, webhook_tokens_configured
+
+    tenant, denied = _connector_tenant(request, "operator")
+    if denied is not None:
+        return denied
+    if not webhook_tokens_configured():
+        return error_envelope("unavailable", "webhook tokens are not configured", status=503)
+    return JSONResponse(
+        {"tenant_id": tenant, "token": webhook_token_for(tenant)}, headers={"Cache-Control": "no-store"}
+    )
+
+
+@guarded
 async def github_webhook(request: Request) -> JSONResponse:
     body = await request.body()
     event_name = request.headers.get("x-github-event", "")
@@ -391,6 +486,11 @@ async def github_webhook(request: Request) -> JSONResponse:
     signature = request.headers.get("x-hub-signature-256")
     from raphael_agent.identity import db_only
     from raphael_agent.ingest.github import github_scope, webhook_secret
+
+    insecure_transport = enforce_transport(request)
+    if insecure_transport is not None:
+        return insecure_transport
+    enforce("webhook_ip", source_ip(request))
     from raphael_agent.ingest.installations import INSTALLATION_EVENTS, handle_installation_event
 
     try:
@@ -404,6 +504,8 @@ async def github_webhook(request: Request) -> JSONResponse:
             # Lifecycle events carry no repository, so they bypass repo scoping.
             return JSONResponse(handle_installation_event(event_name, payload), status_code=202)
         identity = github_scope(payload)
+        if identity is not None:
+            enforce("webhook_tenant", identity.tenant_id)
         if identity is not None and delivery_id:
             delivery_id = f"{identity.namespace}:{delivery_id}"
     except WebhookAuthError as exc:
@@ -574,9 +676,10 @@ async def github_webhook(request: Request) -> JSONResponse:
     return JSONResponse(body_out, status_code=202)
 
 
+@guarded
 async def k8s_webhook(request: Request) -> JSONResponse:
     """FR-002: accept workload-health failure events (sidecar / file forwarder)."""
-    denied = check_interface_auth(request, "producer")
+    denied = _intake_auth(request)
     if denied is not None:
         return denied
 
@@ -672,8 +775,9 @@ async def k8s_webhook(request: Request) -> JSONResponse:
     return JSONResponse(body_out, status_code=202)
 
 
+@guarded
 async def alertmanager_webhook(request: Request) -> JSONResponse:
-    denied = check_interface_auth(request, "producer")
+    denied = _intake_auth(request)
     if denied is not None:
         return denied
 
@@ -742,8 +846,9 @@ async def alertmanager_webhook(request: Request) -> JSONResponse:
     return JSONResponse(body_out, status_code=202)
 
 
+@guarded
 async def datadog_webhook(request: Request) -> JSONResponse:
-    denied = check_interface_auth(request, "producer")
+    denied = _intake_auth(request)
     if denied is not None:
         return denied
 
@@ -812,8 +917,9 @@ async def datadog_webhook(request: Request) -> JSONResponse:
     return JSONResponse(body_out, status_code=202)
 
 
+@guarded
 async def cloudwatch_webhook(request: Request) -> JSONResponse:
-    denied = check_interface_auth(request, "producer")
+    denied = _intake_auth(request)
     if denied is not None:
         return denied
 
@@ -916,6 +1022,8 @@ def create_app() -> Starlette:
             Route("/v1/connectors", list_connectors_http, methods=["GET"]),
             Route("/v1/connectors", create_connector_http, methods=["POST"]),
             Route("/v1/connectors/{connector_id}", revoke_connector_http, methods=["DELETE"]),
+            Route("/v1/tenant", delete_tenant_http, methods=["DELETE"]),
+            Route("/v1/webhook-token", webhook_token_http, methods=["GET"]),
         ]
     )
 
@@ -928,13 +1036,18 @@ app = create_app()
 def main() -> None:
     import uvicorn
 
+    from raphael_agent.production import assert_production_ready, tls_files
+
+    assert_production_ready(listening=True)
     listen = os.environ.get("RAPHAEL_AGENT_LISTEN", "127.0.0.1:8091")
     host, _, port_s = listen.partition(":")
+    tls = tls_files()
     uvicorn.run(
         "raphael_agent.http_api.app:app",
         host=host or "127.0.0.1",
         port=int(port_s or "8091"),
         reload=False,
+        **({"ssl_certfile": tls[0], "ssl_keyfile": tls[1]} if tls else {}),
     )
 
 

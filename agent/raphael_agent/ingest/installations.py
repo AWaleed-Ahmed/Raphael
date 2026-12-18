@@ -80,6 +80,17 @@ def handle_installation_event(
             return {"decision": "tenant_active", "tenant_id": tenant_id, "action": action}
         if action in _DISABLE:
             store.disable_tenant(tenant_id)
+            if action == "deleted":
+                # Uninstalling the App is the tenant's deletion request: erase its data too.
+                from raphael_agent.tenant_data import delete_tenant_data
+
+                counts = delete_tenant_data(tenant_id, identity=store)
+                return {
+                    "decision": "tenant_deleted",
+                    "tenant_id": tenant_id,
+                    "action": action,
+                    "deleted": counts,
+                }
             return {"decision": "tenant_disabled", "tenant_id": tenant_id, "action": action}
     elif event_name == "installation_repositories" and action in {"added", "removed"}:
         added = _repo_names(payload.get("repositories_added"))

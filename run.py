@@ -39,6 +39,11 @@ def create_app():
     from starlette.applications import Starlette
     from starlette.routing import Mount
 
+    # Production profile: refuse to boot with a missing secret (plain-HTTP is checked in main()).
+    from raphael_agent.production import assert_production_ready
+
+    assert_production_ready()
+
     # 1. Create the orchestrator — single source of truth for job state
     from raphael_dispatch.orchestrator import Orchestrator
     from raphael_dispatch.app import create_app as create_dispatch_app, dispatch_lifespan
@@ -102,12 +107,18 @@ def main():
         host = listen
         port = 8091
 
+    from raphael_agent.production import assert_production_ready, tls_files
+
+    assert_production_ready(listening=True)
+    tls = tls_files()
     app = create_app()
     print(f"Raphael-core listening on {host}:{port}")
     print(f"  Agent webhooks: http://{host}:{port}/v1/webhooks/github")
     print(f"  Dispatch queue: http://{host}:{port}/v1/tenants/{{tenant_id}}/jobs/next")
     print(f"  Health:         http://{host}:{port}/health")
-    uvicorn.run(app, host=host, port=port)
+    uvicorn.run(
+        app, host=host, port=port, **({"ssl_certfile": tls[0], "ssl_keyfile": tls[1]} if tls else {})
+    )
 
 
 if __name__ == "__main__":

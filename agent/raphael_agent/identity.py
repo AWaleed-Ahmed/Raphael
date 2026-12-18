@@ -380,6 +380,87 @@ class IdentityStore:
             conn.close()
         return None if row is None else row["status"]
 
+    def purge_expired_sessions(self, days: int) -> dict[str, int]:
+        """Retention: drop sessions that expired more than ``days`` ago and stale OAuth states."""
+        conn = self._connect(create=False)
+        if conn is None:
+            return {"identity_sessions": 0, "identity_oauth_states": 0}
+        cutoff = _iso(_now() - timedelta(days=days))
+        with conn:
+            tokens = [
+                row["token_sha256"]
+                for row in conn.execute(
+                    "SELECT token_sha256 FROM sessions WHERE expires_at < ?", (cutoff,)
+                ).fetchall()
+            ]
+            for token in tokens:
+                conn.execute("DELETE FROM session_access WHERE token_sha256 = ?", (token,))
+                conn.execute("DELETE FROM sessions WHERE token_sha256 = ?", (token,))
+            states = conn.execute("DELETE FROM oauth_states WHERE expires_at < ?", (cutoff,)).rowcount
+        conn.close()
+        return {"identity_sessions": len(tokens), "identity_oauth_states": states}
+
+    def tenant_repositories(self, tenant_id: str) -> list[str]:
+        """Selected repositories of an active tenant; empty for unknown or inactive ones."""
+        conn = self._connect(create=False)
+        if conn is None:
+            return []
+        try:
+            rows = conn.execute(
+                """SELECT r.repo_full_name FROM tenant_repos r
+                   JOIN tenants t ON t.tenant_id = r.tenant_id AND t.status = 'active'
+                   WHERE r.tenant_id = ? ORDER BY r.repo_full_name""",
+                (tenant_id,),
+            ).fetchall()
+        finally:
+            conn.close()
+        return [row["repo_full_name"] for row in rows]
+
+    def delete_tenant_identity(self, tenant_id: str) -> dict[str, int]:
+        """Remove everything the identity store holds for one tenant.
+
+        Deletes its connectors, repositories, session grants and the sessions that
+        only existed for it. The tenant row stays as a bare tombstone (status
+        ``disabled``, no login or installation) so a reinstall can reactivate it.
+        """
+        conn = self._connect(create=False)
+        if conn is None:
+            return {"connectors": 0, "repositories": 0, "session_access": 0, "sessions": 0}
+        counts: dict[str, int] = {}
+        with conn:
+            tokens = [
+                row["token_sha256"]
+                for row in conn.execute(
+                    "SELECT token_sha256 FROM session_access WHERE tenant_id = ?", (tenant_id,)
+                ).fetchall()
+            ]
+            counts["connectors"] = conn.execute(
+                "DELETE FROM connectors WHERE tenant_id = ?", (tenant_id,)
+            ).rowcount
+            counts["repositories"] = conn.execute(
+                "DELETE FROM tenant_repos WHERE tenant_id = ?", (tenant_id,)
+            ).rowcount
+            counts["session_access"] = conn.execute(
+                "DELETE FROM session_access WHERE tenant_id = ?", (tenant_id,)
+            ).rowcount
+            removed = 0
+            for token in tokens:
+                still = conn.execute(
+                    "SELECT 1 FROM session_access WHERE token_sha256 = ? LIMIT 1", (token,)
+                ).fetchone()
+                if still is None:
+                    removed += conn.execute(
+                        "DELETE FROM sessions WHERE token_sha256 = ?", (token,)
+                    ).rowcount
+            counts["sessions"] = removed
+            conn.execute(
+                """UPDATE tenants SET status = 'disabled', github_login = NULL, installation_id = NULL,
+                   disabled_at = ? WHERE tenant_id = ?""",
+                (_iso(_now()), tenant_id),
+            )
+        conn.close()
+        return counts
+
     def tenant_for_repo(self, installation_id: int, repo_full_name: str) -> str | None:
         """Active tenant that owns ``installation_id`` and has the repo selected."""
         conn = self._connect(create=False)
