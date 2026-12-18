@@ -15,28 +15,60 @@
 
 Raphael helps platform engineers investigate Kubernetes deployment failures. It
 turns webhook events into evidence, diagnoses supported failure classes, and
-coordinates reproduction and validation through [Ignis](https://github.com/AWaleed-Ahmed/Ignis).
-Validated changes can become draft pull requests; uncertain or blocked cases
-produce an escalation report.
+coordinates reproduction and validation through [Ignis](https://github.com/AWaleed-Ahmed/Ignis),
+which you run yourself. Validated changes can become draft pull requests;
+uncertain or blocked cases produce an escalation report.
+
+**v0.1 MVP scope.** Kubernetes deployment failure classes only (probe
+mismatches, image-reference failures, missing configuration, policy blocks).
+The fix is proposed by an LLM that runs in *your* Ignis connector with *your*
+key (bring your own key: any OpenAI-compatible endpoint or a local model);
+Raphael never stores the key. Local trained models are off. This is a free,
+non-commercial personal project with no warranty: see [TERMS.md](TERMS.md),
+[PRIVACY.md](PRIVACY.md) and [SECURITY.md](SECURITY.md) (the first two are
+drafts pending owner review).
 
 The two projects have distinct jobs: Raphael owns diagnosis, patch policy and
 GitHub delivery; Ignis runs the sandbox. Production stays read-only, and a human
 reviews what ships. Publication defaults to dry-run.
 
+## Use the hosted Raphael
+
+The hosted instance runs on free tiers (Vercel and Supabase), so it can be slow
+or change without notice. Setup takes four steps:
+
+1. **Sign in** with GitHub at the hosted console.
+2. **Install the Raphael GitHub App** on your account or org and select the
+   repositories you want covered. Installing creates your tenant.
+3. **Connect Ignis.** In the console, create a connector
+   credential (shown once, stored hashed), then start your own
+   [Ignis](https://github.com/AWaleed-Ahmed/Ignis) connector with that token and
+   your LLM key. The key stays on your machine.
+4. **First run.** A failed deploy on a selected repository reaches Raphael by
+   webhook. The run appears in the console; Ignis reproduces the failure and
+   tests a fix in a sandbox. Publishing defaults to dry-run, and any pull
+   request is a draft for you to review. Raphael never merges.
+
+Production access is read-only throughout. To run everything yourself instead,
+see [Self-host](docs/self-host.md).
+
 ## Features
 
-- **Failure intake:** GitHub, Kubernetes, Prometheus Alertmanager, Datadog and
-  CloudWatch webhook adapters with normalized failure fingerprints.
+- **Failure intake:** GitHub App webhooks are the supported v1 path. Kubernetes,
+  Prometheus Alertmanager, Datadog and CloudWatch adapters exist in the code
+  but are not part of the qualified v1 scope.
 - **Evidence and diagnosis:** deterministic analyzers for probe mismatches,
   image-reference failures, missing configuration and policy blocks.
 - **Bounded repair:** allowlisted patch templates, retries within a budget,
   sandbox validation and structured refusal when evidence is insufficient.
-- **Optional localization:** source anchors, candidate ranking and scoped
-  healthy-trace comparisons backed by Supabase.
-- **Operator tools:** run history, retry/escalate/feedback APIs, JSON or SQLite
-  run storage, and a browser console with demo data.
-- **Optional external models:** OpenAI, Gemini, Anthropic and other configured
-  providers through the [BYOK adapters](docs/byok-provider-guide.md). Model
+- **Optional localization (not in v1):** source anchors, candidate ranking and
+  scoped healthy-trace comparisons backed by Supabase. Off by default.
+- **Operator tools:** run history, retry/escalate/feedback APIs, JSON, SQLite
+  or Supabase run storage, GitHub sign-in, and a browser console that also has
+  a demo-data mode.
+- **Bring-your-own-key models:** the LLM runs in your Ignis connector with your
+  key; Raphael never stores it. The older core-side
+  [BYOK adapters](docs/byok-provider-guide.md) remain for self-hosters. Model
   suggestions remain subject to deterministic policy checks.
 
 These are implemented paths, not a claim that every integration is qualified
@@ -69,8 +101,8 @@ core through a local proxy.
 | Diagnosis and repair graph | Python 3.12+, LangGraph |
 | Core HTTP services | Starlette, Uvicorn, HTTPX |
 | Data validation | JSON Schema, Pydantic, PyYAML |
-| Persistence | JSON files or SQLite; optional Supabase catalog/telemetry |
-| Operator console | JavaScript, CSS, Vite 6 |
+| Persistence | JSON files, SQLite, or Supabase (hosted mode); optional Supabase catalog/telemetry |
+| Operator console | Next.js, React, Tailwind; legacy Vite console for demo mode |
 | Sandbox execution | Separate Rust [Ignis](https://github.com/AWaleed-Ahmed/Ignis) service |
 | Tests | pytest, unittest and cross-repository process evaluations |
 
@@ -225,7 +257,8 @@ separate credentials and policy configuration; setting one publish flag is insuf
 
 ## Local model qualification
 
-Measured on **251 source-linked public fixture inputs** through production graph
+Local inference is **not part of the v1 MVP** and stays off; this section
+records earlier qualification work. Measured on **251 source-linked public fixture inputs** through production graph
 nodes and the production gateway, plus an actual compiled graph control. Local
 inference remains **off by default**. The detailed [graph qualification report](docs/model-graph-qualification-65.md)
 records inputs, outputs, artifact identities, timing methodology, safety gates and
@@ -247,6 +280,11 @@ node/adapter call, including local catalog HTTP
 where applicable. Rule paths can overlap final refusals. Effective overrides and abstentions are
 reported separately; learned
 execution does not mean the learned answer determined the final decision.
+
+## Self-host
+
+You can run the core and console yourself, locally or on your own Vercel and
+Supabase projects. See [docs/self-host.md](docs/self-host.md).
 
 ## Roadmap
 
