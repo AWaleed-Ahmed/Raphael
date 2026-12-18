@@ -9,6 +9,8 @@ import { autoRange, demoHistory, healthBody, healthCard, healthSeries, mountHeal
 import { playSampleRun } from "./sample-run.js";
 import { createIntegrations } from "./integrations.js";
 import "./integrations.css";
+import { deriveSetup, helmCommand, setupView } from "./onboarding.js";
+import "./onboarding.css";
 import { loadErrorCard, noRunsCard, staleNote } from "./live-states.js";
 import { resolveMode, runsFailed, runsLoaded } from "./mode.js";
 import { DEMO_IDENTITY, TENANT_KEY, applyTenantSwitch, identityView, pickTenant, roleAllows, userInitials } from "./session.js";
@@ -232,7 +234,9 @@ const mockDetails = {
 };
 
 // Integrations is a page of its own; every other hash belongs to the Overview and its groups.
-function viewOf(hash) { return hash === "#integrations" ? "integrations" : parseView(hash); }
+// Setup is the first-run wizard; it is reachable from the sidebar until Ignis has checked in.
+const PAGES = { "#integrations": "integrations", "#setup": "setup" };
+function viewOf(hash) { return PAGES[hash] || parseView(hash); }
 
 const state = {
   // Only the explicit demo opt-in shows the samples; live mode starts empty and loads real runs.
@@ -348,21 +352,22 @@ const GROUP_ROWS = 20;
 const viewTitle = (view) => (view === "overview" ? "Overview" : group(view).title);
 
 function breadcrumbs(view) {
-  const trail = view === "overview" ? ["Overview"] : view === "integrations" ? ["Integrations"] : ["Overview", viewTitle(view)];
+  const trail = view === "overview" ? ["Overview"] : view === "integrations" ? ["Integrations"] : view === "setup" ? ["Setup"] : ["Overview", viewTitle(view)];
   const last = trail.pop();
   return `<span>Workspace</span><b>/</b>${trail.map((text) => `<span>${text}</span><b>/</b>`).join("")}<strong>${last}</strong>`;
 }
 
 // Live mode with nothing to list: the load failed, or there are no runs yet. Never the samples.
 function liveStateView(view, records, selected) {
-  if (state.demoMode || state.noInstallation || view === "integrations" || state.loading) return "";
+  if (state.demoMode || state.noInstallation || view === "integrations" || view === "setup" || state.loading) return "";
   if (state.runs.length) return state.loadError ? staleNote(state.loadError) + pageView(view, records, selected) : "";
   if (state.loadError) return loadErrorCard({ message: state.loadError, refreshIcon: icon("refresh") });
-  return state.me || !PROXIED ? noRunsCard({ appSlug: APP_SLUG, externalIcon: icon("external") }) : "";
+  return state.me || !PROXIED ? noRunsCard({ appSlug: APP_SLUG, externalIcon: icon("external"), connectHref: setupLive() && setupModel().needed ? "#setup" : "#integrations" }) : "";
 }
 
 function pageView(view, records, selected) {
   if (view === "overview") return overviewView(records);
+  if (view === "setup") return setupPage();
   if (view !== "integrations") return groupView(view, records, selected);
   // When the runs could not be loaded, source activity is unknown.
   return integrations.view({ runs: state.runs, loading: state.loading, unavailable: Boolean(state.loadError), capped: isCapped(), ago: relativeDate });
@@ -378,7 +383,7 @@ function loadedRecords() {
 
 // Inside one group the detail panel follows that group's runs.
 function keepSelectionInView(view, records) {
-  if (["overview", "recent", "integrations"].includes(view)) return;
+  if (["overview", "recent", "integrations", "setup"].includes(view)) return;
   const runs = groupRuns(view, state.runs, records);
   if (runs.length && !runs.some((run) => run.run_id === state.selectedRunId)) state.selectedRunId = runs[0].run_id;
 }
@@ -497,7 +502,7 @@ const investigateButton = () => `<button class="primary-button" data-action="new
 function openView(view, animate) {
   if (view === state.view) { document.querySelector(".main-content").scrollTo({ top: 0 }); return; }
   state.animateView = animate;
-  window.location.hash = view === "integrations" ? "#integrations" : viewHash(view);
+  window.location.hash = view === "integrations" ? "#integrations" : view === "setup" ? "#setup" : viewHash(view);
 }
 
 window.addEventListener("hashchange", () => {
@@ -550,12 +555,12 @@ function render() {
       <aside class="sidebar" id="sidebar">
         <div class="brand"><img class="brand-mark" src="/brands/raphael-white.svg" alt="" aria-hidden="true"><div class="brand-text"><strong>raphael</strong><span>deployment intelligence</span></div><button type="button" class="icon-button sidebar-toggle" id="sidebar-toggle" aria-label="Toggle sidebar" aria-controls="sidebar" aria-expanded="${!state.sidebarCollapsed}" data-tip="${toggleTip()}" data-tip-always>${icon("sidebar")}</button></div>
         ${workspaceSwitcher()}
-        <nav class="nav"><div class="nav-label">Workspace</div>${overviewNav(view, records)}${navItem("Integrations", "plug", "", "integrations", view)}</nav>
+        <nav class="nav"><div class="nav-label">Workspace</div>${overviewNav(view, records)}${navItem("Integrations", "plug", "", "integrations", view)}${setupNav(view)}</nav>
         <div class="sidebar-footer"><button type="button" class="user-row" id="profile-trigger-side" popovertarget="profile-menu" aria-haspopup="dialog" aria-expanded="false" aria-label="Profile: ${esc(user.name)}" data-tip="${esc(user.name)}"><span class="user-avatar" aria-hidden="true">${esc(user.initials)}</span><span class="user-text"><strong>${esc(user.name)}</strong><span title="${esc([user.role, user.session].filter(Boolean).join(" · "))}">${esc(user.role)}</span></span><span class="chevron" aria-hidden="true">⌄</span></button></div>
       </aside>
       <main class="main-content ${state.noInstallation ? "no-installation" : ""}" tabindex="-1">
-        <header class="topbar"><div class="breadcrumbs">${breadcrumbs(view)}</div><div class="topbar-actions">${state.demoMode || state.loadError ? "" : `<div class="connection-pill"><span></span>Agent connected</div>`}<button class="icon-button" title="Refresh" data-action="refresh">${icon("refresh")}</button><button type="button" class="topbar-avatar" id="profile-trigger-top" popovertarget="profile-menu" data-placement="below" aria-haspopup="dialog" aria-expanded="false" aria-label="Profile: ${esc(user.name)}">${esc(user.initials)}</button></div></header>
-        ${state.noInstallation ? installScreen() : ""}<section class="page-content">
+        <header class="topbar"><div class="breadcrumbs">${breadcrumbs(view)}</div><div class="topbar-actions">${state.demoMode || state.loadError || state.noInstallation ? "" : `<div class="connection-pill"><span></span>Agent connected</div>`}<button class="icon-button" title="Refresh" data-action="refresh">${icon("refresh")}</button><button type="button" class="topbar-avatar" id="profile-trigger-top" popovertarget="profile-menu" data-placement="below" aria-haspopup="dialog" aria-expanded="false" aria-label="Profile: ${esc(user.name)}">${esc(user.initials)}</button></div></header>
+        ${state.noInstallation ? setupScreen() : ""}<section class="page-content">
           <div class="overview-view ${entering && state.animateView ? "view-enter" : ""}">${liveStateView(view, records, selected) || pageView(view, records, selected)}</div>
         </section>
       </main>
@@ -570,6 +575,9 @@ function render() {
   if (document.activeElement === document.body) document.querySelector(".main-content").focus({ preventScroll: true });
   bindEvents();
   if (view === "integrations") { integrations.bind(document.querySelector(".main-content")); integrations.ensureLoaded(); }
+  if (setupShown()) bindSetup(document.querySelector(".main-content"));
+  if (view !== "integrations" && !DEMO && PROXIED && state.tenantId) integrations.ensureLoaded();
+  offerSetup();
   mountChart();
   profileMenu.sync();
 }
@@ -668,6 +676,7 @@ async function handleAction(action, runId) {
   if (action === "refresh") { if (state.view === "integrations") integrations.load(); return loadRuns(); }
   if (action === "show-all") { const shown = document.querySelectorAll(".group-section .run-row").length; state.showAll = true; render(); document.querySelectorAll(".group-section .run-row")[shown]?.focus({ preventScroll: true }); return; }
   if (action === "reload-session") return window.location.reload();
+  if (action === "check-setup") return refreshSetup();
   if (action === "new-run") return openCreateModal();
   if (!runId) return;
   if (action === "feedback") return openFeedbackModal(runId);
@@ -762,6 +771,77 @@ function workspaceSwitcher() {
   return `<div class="workspace-switcher ${picker ? "can-switch" : ""}" data-tip="${esc(name)}${picker ? " · Switch workspace" : ""}"><div class="workspace-avatar" aria-hidden="true">${tenant || !PROXIED ? esc(userInitials(name).slice(0, 1)) : "–"}</div><div class="workspace-text"><small>${esc(kind)}</small><strong title="${esc(name)}">${esc(name)}</strong></div>${picker}</div>`;
 }
 
+// --- First-run setup --------------------------------------------------------------
+// Public URL Ignis polls, which the browser cannot know (the core sits behind the proxy).
+// A build can set VITE_RAPHAEL_DISPATCH_URL; otherwise the person fills it in on the page.
+const setup = { dispatchUrl: String(import.meta.env.VITE_RAPHAEL_DISPATCH_URL || "").replace(/\/$/, ""), offered: false, timer: 0, checkedAt: 0 };
+
+const setupModel = () => deriveSetup({ me: state.me, tenantId: state.tenantId, connectors: integrations.state });
+// Demo mode and direct-token builds have no sign-in or tenancy to walk through.
+const setupLive = () => !DEMO && PROXIED;
+const setupShown = () => setupLive() && (state.noInstallation || state.view === "setup");
+
+function setupPage() {
+  return setupView(setupModel(), { appSlug: APP_SLUG, dispatchUrl: setup.dispatchUrl, ago: relativeDate, icons: { check: icon("check"), external: icon("external") } });
+}
+
+// No workspace yet: the wizard replaces the old install screen, and the page behind it stays hidden.
+function setupScreen() {
+  return `<section class="page-content install-screen"><div class="overview-view">${setupPage()}</div></section>`;
+}
+
+// A "Finish setup" entry until Ignis has checked in; nothing at all for a working setup.
+function setupNav(view) {
+  if (!setupLive() || state.noInstallation) return "";
+  const model = setupModel();
+  return model.needed ? navItem("Finish setup", "check", `${model.done}/${model.steps.length}`, "setup", view) : "";
+}
+
+// The first time a signed-in user with no connector lands on an empty console, open the wizard once.
+function offerSetup() {
+  if (setup.offered || !setupLive() || state.noInstallation || !state.tenantId || state.view !== "overview" || state.loading) return;
+  const model = setupModel();
+  if (!model.known) return;
+  setup.offered = true;
+  if (model.needed && !state.runs.length && !state.loadError) { window.location.hash = "#setup"; }
+}
+
+function bindSetup(root) {
+  root.querySelector("[data-setup-create]")?.addEventListener("click", () => integrations.openCreate());
+  root.querySelector("[data-setup-reload]")?.addEventListener("click", () => { integrations.state.status = "idle"; integrations.ensureLoaded(); render(); });
+  const url = root.querySelector("[data-setup-url]");
+  // Typing updates the command in place; a re-render would drop the caret.
+  url?.addEventListener("input", () => {
+    setup.dispatchUrl = url.value.trim().replace(/\/$/, "");
+    const code = root.querySelector(".ob-command code");
+    if (code) code.textContent = helmCommand({ url: setup.dispatchUrl, tenantId: currentTenant()?.tenant_id });
+  });
+}
+
+// Back on this tab after installing on GitHub: ask /v1/me again, and look for a first check-in.
+async function refreshSetup() {
+  if (!setupLive() || Date.now() - setup.checkedAt < 1500) return;
+  setup.checkedAt = Date.now();
+  if (state.noInstallation) {
+    tenantReady = null;
+    try { await ensureTenant(); } catch { /* still no installation: the wizard stays on step 1 */ }
+    if (state.tenantId) { integrations.reset(); loadRuns(false); }
+    render();
+    return;
+  }
+  if (state.view === "setup") integrations.load({ quiet: true });
+}
+
+// While the last step waits, ask the core for the connector list every few seconds.
+function pollHeartbeat() {
+  if (!setupLive() || document.visibilityState !== "visible" || state.view !== "setup" || !state.tenantId) return;
+  if (setupModel().activeId === "wait") integrations.load({ quiet: true });
+}
+setup.timer = window.setInterval(pollHeartbeat, 4000);
+window.addEventListener("focus", refreshSetup);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") refreshSetup(); });
+
+// The earlier, install-only screen. Superseded by the setup wizard above and kept for reference.
 function installScreen() {
   const install = APP_SLUG ? `<a class="primary-button" href="https://github.com/apps/${encodeURIComponent(APP_SLUG)}/installations/new" target="_blank" rel="noreferrer">Install the GitHub App ${icon("external")}</a>` : "";
   return `<section class="page-content install-screen"><div class="install-card"><h1>Install Raphael on GitHub</h1><p class="lede">You're signed in as <strong>${esc(state.me?.github_login || "a GitHub user")}</strong>, but none of your GitHub accounts or organizations has the Raphael GitHub App yet.</p><ol class="install-steps"><li>Install the app on your account or on an organization you administer.</li><li>Pick the repositories Raphael may watch.</li><li>Come back and check again. Organization admins get the operator role; other members can view runs.</li></ol><div class="install-actions">${install}<button class="outline-button" data-action="reload-session">${icon("refresh")} Check again</button></div></div></section>`;
@@ -799,7 +879,7 @@ async function apiCreate(body) {
 
 window.addEventListener("keydown", (event) => { if (event.key === "Escape") closeModal(); });
 const tooltips = createTooltips();
-const integrations = createIntegrations({ request, demo: DEMO, canOperate, workspace: () => currentTenant()?.github_login || "this workspace", rerender: () => { if (state.view === "integrations") render(); } });
+const integrations = createIntegrations({ request, demo: DEMO, canOperate, workspace: () => currentTenant()?.github_login || "this workspace", rerender: () => { if (state.view === "integrations" || setupShown() || state.view === "overview") render(); }, command: ({ token }) => helmCommand({ url: setup.dispatchUrl, tenantId: currentTenant()?.tenant_id, token }) });
 const profileMenu = createProfileMenu({
   user: currentUser(),
   // Logging out needs the proxy's session cookie; demo and direct-token builds have none.
