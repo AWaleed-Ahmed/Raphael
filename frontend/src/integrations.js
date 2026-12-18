@@ -131,23 +131,27 @@ function liveConnectorApi(request) {
 const nameOf = (item) => item.label || "Unlabeled connector";
 
 // The raw token lives only in the reveal dialog's DOM: never in controller state or storage.
-export function createIntegrations({ request, demo, api = demo ? demoConnectorApi() : liveConnectorApi(request), canOperate = () => true, workspace = () => "this workspace", rerender = () => {} }) {
+export function createIntegrations({ request, demo, api = demo ? demoConnectorApi() : liveConnectorApi(request), canOperate = () => true, workspace = () => "this workspace", rerender = () => {}, command = null }) {
   const state = { items: [], status: "idle", error: "", showRevoked: false, open: new Set() };
   // Bumped by reset(), so a list fetched for the previous workspace is ignored.
   let generation = 0;
   let dialog = null;
 
-  async function load() {
+  // `quiet`: a background poll that repaints only when the list changed, so a page being typed in stays put.
+  async function load({ quiet = false } = {}) {
     const mine = generation;
     if (state.status !== "ready") state.status = "loading";
     try {
       const payload = await api.list();
       if (mine !== generation) return;
+      const before = quiet && state.status === "ready" ? JSON.stringify(state.items) : null;
       state.items = payload.connectors || [];
+      if (before !== null && before === JSON.stringify(state.items)) return;
       state.status = "ready";
       state.error = "";
     } catch (error) {
       if (mine !== generation) return;
+      if (quiet && state.status === "ready") return;
       state.status = "error";
       state.error = error.message || "request failed";
     }
@@ -239,7 +243,7 @@ export function createIntegrations({ request, demo, api = demo ? demoConnectorAp
         node.close?.();
         node.remove();
         if (dialog === handle) dialog = null;
-        document.querySelector(focusBack || "[data-connector-create]")?.focus({ preventScroll: true });
+        document.querySelector(focusBack || "[data-connector-create], [data-setup-create]")?.focus({ preventScroll: true });
       },
     };
     node.addEventListener("close", () => handle.close());
@@ -286,7 +290,7 @@ export function createIntegrations({ request, demo, api = demo ? demoConnectorAp
   }
 
   function showToken(handle, result, label) {
-    handle.show(`<h2 id="int-dialog-title">Copy your token now</h2><p><strong>You won’t see this again.</strong> Raphael keeps only a hash of it.</p><label for="connector-token">Token for ${esc(label || "this connector")}</label><div class="int-token"><input id="connector-token" readonly spellcheck="false"><button type="button" class="outline-button" data-token-copy>Copy</button></div><p class="int-hint">Set it as <code>RAPHAEL_CONNECTOR_TOKEN</code> where your Ignis connector runs.</p><div class="int-dialog-actions"><button type="button" class="primary-button" data-dialog-close>I’ve saved it</button></div>`);
+    handle.show(`<h2 id="int-dialog-title">Copy your token now</h2><p><strong>You won’t see this again.</strong> Raphael keeps only a hash of it.</p><label for="connector-token">Token for ${esc(label || "this connector")}</label><div class="int-token"><input id="connector-token" readonly spellcheck="false"><button type="button" class="outline-button" data-token-copy>Copy</button></div>${command ? `<label for="connector-command">Install Ignis in your cluster</label><div class="int-token int-command"><textarea id="connector-command" readonly spellcheck="false" rows="5"></textarea><button type="button" class="outline-button" data-command-copy>Copy</button></div>` : ""}<p class="int-hint">${command ? "The command has the token in it, so treat it like the token." : "Set it as <code>RAPHAEL_CONNECTOR_TOKEN</code> where your Ignis connector runs."}</p><div class="int-dialog-actions"><button type="button" class="primary-button" data-dialog-close>I’ve saved it</button></div>`);
     const input = handle.node.querySelector("#connector-token");
     // Set as a property so the token never appears in serialized markup.
     input.value = result.token;
@@ -295,6 +299,15 @@ export function createIntegrations({ request, demo, api = demo ? demoConnectorAp
       try { await navigator.clipboard.writeText(input.value); copy.textContent = "Copied"; }
       catch { input.select(); copy.textContent = "Press Ctrl+C"; }
     });
+    if (command) {
+      const field = handle.node.querySelector("#connector-command");
+      field.value = command({ token: result.token, connectorId: result.connector_id });
+      const copyCommand = handle.node.querySelector("[data-command-copy]");
+      copyCommand.addEventListener("click", async () => {
+        try { await navigator.clipboard.writeText(field.value); copyCommand.textContent = "Copied"; }
+        catch { field.select(); copyCommand.textContent = "Press Ctrl+C"; }
+      });
+    }
     handle.node.querySelector("[data-dialog-close]").addEventListener("click", () => handle.close());
     copy.focus();
   }
@@ -346,5 +359,5 @@ export function createIntegrations({ request, demo, api = demo ? demoConnectorAp
     root.querySelectorAll("[data-source]").forEach((button) => button.addEventListener("click", (event) => toggleSource(button, event.detail > 0)));
   }
 
-  return { state, load, ensureLoaded, reset, view, bind };
+  return { state, load, ensureLoaded, reset, view, bind, openCreate };
 }
