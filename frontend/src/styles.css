@@ -1764,3 +1764,8 @@ button.feed-item:active { transform: scale(0.98); }
   .sample-steps .feed li { transform: none; }
   @starting-style { .sample-dialog[open] { transform: none; } }
 }
+
+/* Live mode with nothing to list: the load failed, or there are no runs yet. */
+.live-state .ignis-mark { margin-right: 6px; vertical-align: -2px; }
+.live-state-detail { margin: 0 0 var(--space-4); color: var(--subtle); font-size: var(--text-xs); overflow-wrap: anywhere; }
+.live-state-note { margin: 0 0 var(--space-4); color: var(--muted); font-size: var(--text-sm); }

@@ -17,7 +17,7 @@ Two ways to do it:
    `python run.py` serves the agent and dispatch routes with JSON or SQLite
    storage under `.raphael-agent-data`.
 2. Start the console from `frontend/` (see the [console guide](../frontend/README.md)).
-   Leave `VITE_RAPHAEL_API_URL` unset for demo data, or set
+   Set `VITE_RAPHAEL_DEMO=1` (with `VITE_RAPHAEL_API_URL` unset) for demo data, or set
    `RAPHAEL_DEV_API_PROXY=true` and `VITE_RAPHAEL_API_URL=/api` to talk to your
    local core.
 3. Configure webhook intake, dispatch tokens and the Ignis connector with the

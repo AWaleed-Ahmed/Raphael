@@ -35,7 +35,7 @@ test("usage shows only runs and patch attempts, with loading and error states", 
 
 test("profile menu lists its actions and log out posts only with a session", () => {
   const options = { user: { initials: "AW", name: "Alex Waleed", role: "Administrator" }, icons: {} };
-  const proxied = profileMenuMarkup({ ...options, signOut: true });
+  const proxied = profileMenuMarkup({ ...options, signOut: true, sample: true });
   for (const text of ["Profile", "Usage", "Personalization", "Settings", "Help", "Log out"]) assert.ok(proxied.includes(`<span>${text}</span>`), `missing ${text}`);
   assert.ok(proxied.includes('method="post" action="/auth/logout/"'));
   assert.ok(!profileMenuMarkup({ ...options, signOut: false }).includes("<form"));

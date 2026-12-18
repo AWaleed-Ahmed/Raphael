@@ -134,11 +134,8 @@ export default function Header() {
           min-[768px]:max-[900.01px]:[&.button-glass]:text-[11px] min-[768px]:max-[900.01px]:[&.button-glass]:gap-2
           min-[768px]:max-[900.01px]:[&.button-glass]:px-3 max-[380.01px]:[&.button-glass_.icon]:w-[14px]
           max-[380.01px]:[&.button-glass_.icon]:h-[14px] max-[380.01px]:[&.button-glass_.icon]:basis-[14px]
-        `} href="/console/" aria-label="Open demo console">
-          <span>
-            {"Open demo"}
-            <span className="cta-full max-[420.01px]:hidden">{" console"}</span>
-          </span>
+        `} href="/auth/login/" aria-label="Sign in">
+          <span>{"Sign in"}</span>
           <Icon name="arrow-up-right" className="icon w-[18px] h-[18px] fill-current flex-[0_0_18px] align-middle pointer-events-none" />
         </a>
         <button
