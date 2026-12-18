@@ -40,7 +40,7 @@
 .ob-done p { max-width: 62ch; margin: var(--space-1) 0 var(--space-4); color: var(--muted); font-size: var(--text-sm); line-height: 1.55; }
 
 .int-command { align-items: flex-start; }
-.int-command textarea { width: 100%; min-width: 0; padding: var(--space-3); border: 1px solid var(--faint); border-radius: 8px; background: var(--sunken); color: var(--text); font-family: "DM Mono", monospace; font-size: var(--text-xs); line-height: 1.6; resize: none; white-space: pre; overflow-x: auto; }
+.int-command textarea { width: 100%; min-width: 0; padding: var(--space-3); border: 1px solid var(--faint); border-radius: 8px; background: var(--sunken); color: var(--text); font-family: "DM Mono", monospace; font-size: var(--text-xs); line-height: 1.6; resize: none; white-space: pre-wrap; overflow-wrap: anywhere; }
 .int-command button { flex: 0 0 112px; }
 
 .ob-page button:focus-visible, .ob-page a:focus-visible, .ob-page input:focus-visible, .ob-command:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

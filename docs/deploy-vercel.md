@@ -112,7 +112,7 @@ Enter every secret yourself in **Settings → Environment Variables**. Values an
 
 Do **not** set `RAPHAEL_ALLOW_INSECURE_LOCAL`, `RAPHAEL_INTERFACE_TOKEN(S)`, `RAPHAEL_DISPATCH_TOKENS`, `RAPHAEL_LLM_*` or any `GITHUB_TOKEN`; the model key lives in the user's Ignis. Leave `RAPHAEL_PARTNER_MODE` / `RAPHAEL_PUBLISH_MODE` unset (dry run).
 
-**console**: `RAPHAEL_CORE_URL` = `CORE` (no trailing slash), and `VITE_RAPHAEL_GITHUB_APP_SLUG` = the App's slug from `github.com/apps/<slug>` (without it the "no installation yet" screen has no install button). Nothing else.
+**console**: `RAPHAEL_CORE_URL` = `CORE` (no trailing slash), and `VITE_RAPHAEL_GITHUB_APP_SLUG` = the App's slug from `github.com/apps/<slug>` (without it the first-run setup page has no install button). Optionally `VITE_RAPHAEL_DISPATCH_URL` = `CORE`, a build-time variable so the setup page pre-fills the Raphael URL in Ignis's `helm install` command; without it the person types the URL there. Nothing else.
 
 **Cron.** `vercel.json` schedules `GET /v1/internal/keepalive` daily at 09:17 UTC. Vercel sends `Authorization: Bearer $CRON_SECRET` itself because the variable is named `CRON_SECRET`. Crons run on production deployments only.
 
