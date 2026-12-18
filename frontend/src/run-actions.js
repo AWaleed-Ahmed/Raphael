@@ -112,7 +112,7 @@ export function actionBarMarkup(run, { operator, icons = {}, workspace = "this w
   const gate = operator ? "" : `disabled title="Needs the operator role"`;
   const fix = deliveryPatch(run);
   const buttons = [
-    verbs.retry ? `<button type="button" class="outline-button small" data-action="retry" data-run="${id}" ${gate}>${icons.refresh || ""} Retry as a new run</button>` : "",
+    verbs.retry ? `<button type="button" class="outline-button small" data-action="retry" data-run="${id}" ${gate}>${icons.refresh || ""} Retry run</button>` : "",
     verbs.escalate ? `<button type="button" class="outline-button small" data-action="escalate" data-run="${id}" ${gate}>Hand to a person</button>` : "",
     verbs.cancel ? `<button type="button" class="outline-button small danger" data-action="cancel" data-run="${id}" ${gate}>Cancel run</button>` : "",
     fix ? `<button type="button" class="outline-button small" data-action="copy-fix" data-run="${id}">${icons.copy || ""} Copy fix</button>` : "",

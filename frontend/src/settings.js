@@ -2,7 +2,6 @@
 // and sign out. Markup and helpers are pure; main.js loads the data and binds the events.
 
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" }[char]));
-const IGNIS = `<img class="ignis-mark" src="/brands/ignis-logo-white.png" alt="" aria-hidden="true">`;
 
 // GET /v1/pilot/go-nogo checks in plain language. `pass` says what holds, `fail` what to fix.
 const CHECKS = {
@@ -116,7 +115,7 @@ function dangerCard({ tenantId, tenant, operator, deleting }) {
   const body = (content) => section("delete", "Delete this workspace’s data", "Erases every run, piece of evidence, verdict and connector for this workspace, and ends its sessions. It does not touch your GitHub repositories.", content);
   if (!operator) return body(`<p class="set-quiet">Only operators can delete a workspace’s data.</p>`);
   const state = deleting || {};
-  return body(`<form class="set-delete" data-settings-delete><label class="set-field">Type <code>${esc(tenantId)}</code> to confirm${tenant?.github_login ? ` (${esc(tenant.github_login)})` : ""}<input type="text" autocomplete="off" spellcheck="false" data-delete-confirm value="${esc(state.typed || "")}" ${state.busy ? "disabled" : ""}></label><button type="submit" class="outline-button danger" data-delete-submit ${deleteReady(state.typed, tenantId) && !state.busy ? "" : "disabled"}>${state.busy ? "Deleting…" : "Delete this workspace’s data"}</button></form>${state.error ? `<p class="set-error" role="alert">${esc(state.error)}</p>` : ""}<p class="set-quiet">This can’t be undone. You are signed out afterwards.</p>`);
+  return body(`<form class="set-delete" data-settings-delete><label class="set-field"><span>Type <code>${esc(tenantId)}</code> to confirm${tenant?.github_login ? ` (${esc(tenant.github_login)})` : ""}</span><input type="text" autocomplete="off" spellcheck="false" data-delete-confirm value="${esc(state.typed || "")}" ${state.busy ? "disabled" : ""}></label><button type="submit" class="outline-button danger" data-delete-submit ${deleteReady(state.typed, tenantId) && !state.busy ? "" : "disabled"}>${state.busy ? "Deleting…" : "Delete this workspace’s data"}</button></form>${state.error ? `<p class="set-error" role="alert">${esc(state.error)}</p>` : ""}<p class="set-quiet">This can’t be undone. You are signed out afterwards.</p>`);
 }
 
 function signOutCard({ proxied }) {
@@ -126,7 +125,7 @@ function signOutCard({ proxied }) {
 
 export function settingsView(context) {
   const { operator, demo } = context;
-  return `<div class="view-head"><div><h1 tabindex="-1">Settings</h1><p class="lede">${IGNIS} Your account, how Raphael delivers fixes, and the controls around your data.</p></div></div><div class="set-grid">${accountCard(context)}${workspaceCard(context)}${publishingCard(context)}${safetyCard({ ...context, operator, demo })}${webhookCard(context)}${dangerCard(context)}${signOutCard(context)}</div>`;
+  return `<div class="view-head"><div><h1 tabindex="-1">Settings</h1><p class="lede">Your account, how Raphael delivers fixes, and the controls around your data.</p></div></div><div class="set-grid">${accountCard(context)}${workspaceCard(context)}${publishingCard(context)}${safetyCard({ ...context, operator, demo })}${webhookCard(context)}${dangerCard(context)}${signOutCard(context)}</div>`;
 }
 
 // Demo posture for VITE_RAPHAEL_DEMO builds: dry run with one failing check so every state shows.

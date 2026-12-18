@@ -478,7 +478,7 @@ function watchSampleRun() {
 function groupView(id, records, selected) {
   const meta = group(id);
   const hasRuns = state.loading || (id === "recent" ? state.runs.length : groupRuns(id, state.runs, records).length);
-  return `<div class="view-head"><div><button type="button" class="back-button" data-open-view="overview">${symbol("arrow-left")}Back to Overview</button><h1 tabindex="-1">${meta.title}</h1><p class="lede">${meta.about}</p></div>${investigateButton()}</div>${cappedNote()}
+  return `<div class="view-head"><div><button type="button" class="back-button" data-open-view="overview">${symbol("arrow-left")}Back to Overview</button><h1 tabindex="-1">${meta.title}</h1><p class="lede">${meta.about}</p></div>${investigateButton()}</div>${id === "recent" ? "" : cappedNote()}
     <div class="content-grid ${hasRuns ? "" : "no-detail"}"><div class="group-column">${groupSection(id, records)}</div>${hasRuns ? `<aside class="detail-card" aria-label="Run detail">${detailPanel(selected)}</aside>` : ""}</div>`;
 }
 
@@ -732,7 +732,8 @@ async function loadRecent(append = false) {
 }
 
 // Back to the first page of every run, e.g. after a refresh, a tenant switch or cleared filters.
-function resetRecent() { recentSeq += 1; state.recent = null; state.runsCursor = null; }
+function clearRecent() { recentSeq += 1; state.recent = null; }
+function resetRecent() { clearRecent(); state.runsCursor = null; }
 
 async function applyRunFilters(focusSelector) {
   if (!filtersActive(state.runFilters)) { recentSeq += 1; state.recent = null; render(); }
@@ -777,7 +778,7 @@ function showRun(runId) {
   state.filter = "all";
   state.query = "";
   state.runFilters = { repo: "", status: "" };
-  resetRecent();
+  clearRecent();
   state.selectedRunId = runId;
   state.revealRun = true;
   const view = run ? groupOf(run) : "recent";
