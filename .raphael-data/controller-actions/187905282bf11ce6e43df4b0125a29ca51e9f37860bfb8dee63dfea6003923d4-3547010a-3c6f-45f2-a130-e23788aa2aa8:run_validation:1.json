@@ -1,0 +1,47 @@
+{
+  "args_hash": "c4ed0f5ac6f9657fc1b2d0e2bf6ca0c9c8e93b94dfbba971454db1bd6e560197",
+  "response": {
+    "after_signature_key": "healthy",
+    "before_signature_key": "probe_port_mismatch:payments-api:8080!=9090",
+    "checks": [
+      {
+        "command": "rollout status deployment/payments-api",
+        "duration_ms": 0,
+        "exit_code": 0,
+        "kind": "rollout",
+        "mandatory": true,
+        "message": "deployment/payments-api ready in mock backend",
+        "name": "rollout:deployment/payments-api",
+        "status": "passed"
+      },
+      {
+        "duration_ms": 0,
+        "exit_code": 0,
+        "kind": "signature_compare",
+        "mandatory": true,
+        "message": "before=Some(\"probe_port_mismatch:payments-api:8080!=9090\") after=Some(\"healthy\")",
+        "name": "signature_compare",
+        "status": "passed"
+      },
+      {
+        "duration_ms": 0,
+        "exit_code": 1,
+        "kind": "fidelity",
+        "mandatory": false,
+        "message": "material fidelity gaps prevent full validation claim: production secret values not present; mock cluster backend; not identical to customer API server; image digests not resolved; tags only",
+        "name": "fidelity_full_claim",
+        "status": "failed"
+      }
+    ],
+    "completed_at": "2026-12-18T16:14:28.587082489Z",
+    "fail_closed": false,
+    "full_validation": false,
+    "passed": true,
+    "sandbox_id": "sb-006b89743442",
+    "signature_cleared": true,
+    "tool_versions": {
+      "helm": "v3.17.3+ge4da497",
+      "kubectl": "Client Version: v1.36.3"
+    }
+  }
+}

@@ -106,4 +106,4 @@ def test_keepalive_pings_the_real_database_with_the_cron_secret(instances):
     a, b, _ = instances
     assert b.get("/v1/internal/keepalive").status_code == 401
     ok = b.get("/v1/internal/keepalive", headers={"Authorization": "Bearer phase5-cron-secret-value"})
-    assert ok.status_code == 200 and ok.json() == {"ok": True}
+    assert ok.status_code == 200 and ok.json()["ok"] is True

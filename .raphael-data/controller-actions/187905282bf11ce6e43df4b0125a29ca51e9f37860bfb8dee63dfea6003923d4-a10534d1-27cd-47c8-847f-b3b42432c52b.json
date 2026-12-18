@@ -1,0 +1,84 @@
+{
+  "args_hash": "625e8458edebbed2a24aaed4cff3b9715bb92bea2799ed39607fa48f2301d17c",
+  "response": {
+    "artifact_ids": [
+      "artifact-65536970-0df9-4180-b09b-f749f179c213",
+      "artifact-3ff249e8-8ef7-4d0b-b460-9c21e11a1c5f",
+      "event-0",
+      "pod-0"
+    ],
+    "fidelity": {
+      "checklist": {
+        "dependencies_available": true,
+        "equivalent_k8s_semantics": false,
+        "equivalent_non_secret_config": true,
+        "same_commit": true,
+        "same_image_digest_or_tag": true,
+        "same_render_path": true
+      },
+      "material_gaps": [
+        "production secret values not present",
+        "mock cluster backend; not identical to customer API server",
+        "image digests not resolved; tags only"
+      ],
+      "score": 0.8333333333333334,
+      "secret_coverage": {
+        "complete": true,
+        "format_version": 1,
+        "references": [
+          {
+            "key": "DATABASE_URL",
+            "namespace": "raphael-run-739d2b86-8c29-4f84-b463-32f1a8a4b968",
+            "optional": false,
+            "owner_kind": "container",
+            "owner_name": "api",
+            "secret_name": "payments-db",
+            "source": "secretKeyRef",
+            "status": "covered",
+            "workload_kind": "Deployment",
+            "workload_name": "payments-api"
+          }
+        ],
+        "truncated": false
+      },
+      "substitutions": [
+        {
+          "name": "secret_fixture:payments-test",
+          "reason": "production secrets replaced with synthetic fixtures"
+        }
+      ]
+    },
+    "sandbox_id": "sb-006b89743442",
+    "signature": {
+      "class": "probe_misconfiguration",
+      "confidence": 0.95,
+      "evidence_refs": [
+        {
+          "excerpt": "Unhealthy: readiness probe uses wrong port",
+          "id": "event-0",
+          "kind": "k8s_event"
+        },
+        {
+          "excerpt": "payments-api-0 phase=Running",
+          "id": "pod-0",
+          "kind": "pod_status"
+        }
+      ],
+      "key": "probe_port_mismatch:payments-api:8080!=9090",
+      "normalized": {
+        "attributes": {
+          "container_port": 8080,
+          "probe_port": 9090
+        },
+        "container": "api",
+        "message": "readiness probe port 9090 does not match containerPort 8080",
+        "reason": "ReadinessProbePortMismatch",
+        "resource_kind": "Deployment",
+        "resource_name": "payments-api"
+      },
+      "observed_at": "2026-12-18T16:14:28.219926684Z",
+      "reproduced": true,
+      "summary": "readiness probe uses wrong port"
+    }
+  }
+}

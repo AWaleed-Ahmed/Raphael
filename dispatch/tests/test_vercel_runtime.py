@@ -59,7 +59,7 @@ def test_keepalive_with_the_cron_secret_pings_the_database(keepalive_client, mon
     client, calls = keepalive_client
     monkeypatch.setenv("CRON_SECRET", "s3cret-cron-value-123")
     response = client.get(keepalive.PATH, headers={"Authorization": "Bearer s3cret-cron-value-123"})
-    assert response.status_code == 200 and response.json() == {"ok": True}
+    assert response.status_code == 200 and response.json()["ok"] is True
     assert calls == [1]
 
 

@@ -48,6 +48,7 @@ e2e/kind-fixture-out/
 
 e2e/kind-remediation-out/
 e2e/lease-denial-out/
+e2e/vercel-pipeline-out/
 
 # Historical plans and reviews are kept under docs/historical/
 /docs/byok-implementation-review-2026-10-06.md
@@ -81,3 +82,9 @@ htmlcov/
 interface/IDE/out/
 *.vsix
 e2e/secret-coverage-out/
+
+# Local agent and assistant files (never publish)
+Claude outputs/
+GEMINI.md
+AGENTS.md
+!frontend/AGENTS.md
