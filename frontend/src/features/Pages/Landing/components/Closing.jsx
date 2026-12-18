@@ -32,15 +32,15 @@ export default function Closing() {
           <em>{"More forward."}</em>
         </h2>
         <p>
-          {"Explore a sample investigation in the demo console, from the failure signal to the proposed repair."}
+          {"Sign in with GitHub, connect your Ignis connector, and follow a failed deploy from the signal to the proposed repair."}
         </p>
         <a className={`
           button inline-flex items-center justify-center gap-[22px] min-h-[46px] p-[13px_20px]
           [border:1px_solid_transparent] rounded-[3px] bg-(--accent) text-(--night) [font:500_13px/1.4_var(--sans)]
           [transition:background-color_180ms_ease,border-color_180ms_ease,box-shadow_180ms_ease]
           [&:hover]:bg-[#d1beff] [@media((forced-colors:_active))]:[border:1px_solid_CanvasText] button-primary
-        `} href="/console/">
-          {"Open the demo console "}
+        `} href="/auth/login/">
+          {"Sign in "}
           <Icon name="arrow-up-right" className="icon w-[18px] h-[18px] fill-current flex-[0_0_18px] align-middle pointer-events-none " />
         </a>
       </div>

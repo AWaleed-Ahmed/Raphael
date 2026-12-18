@@ -6,7 +6,7 @@ const GAP = 8;
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" }[char]));
 const count = (value) => new Intl.NumberFormat("en").format(Number(value) || 0);
 
-// Demo mode has no /v1/metrics, so count the sample runs the console is showing.
+// Demo mode only (VITE_RAPHAEL_DEMO=1): it has no /v1/metrics, so count the sample runs it shows.
 export function demoMetrics(runs, records) {
   return { runs_total: runs.length, patch_attempts_total: records.reduce((sum, record) => sum + (Number(record.attempt_count?.patch) || 0), 0) };
 }
@@ -29,10 +29,10 @@ export function profileHeadMarkup(user) {
   return `<div class="profile-head"><div class="user-avatar" aria-hidden="true">${esc(user.initials)}</div><div class="user-text"><strong title="${esc(user.name)}">${esc(user.name)}</strong><span title="${esc(user.role)}">${esc(user.role)}</span>${session}</div></div>`;
 }
 
-export function profileMenuMarkup({ user, signOut, icons }) {
+export function profileMenuMarkup({ user, signOut, icons, sample = false }) {
   const logOut = signOut ? `<form method="post" action="/auth/logout/">${action(icons.logOut, "Log out", "", "submit")}</form>` : action(icons.logOut, "Log out");
   return `${profileHeadMarkup(user)}
-    <div class="profile-actions">${action(icons.profile, "Profile")}${action(icons.usage, "Usage", 'data-profile-usage aria-expanded="false" aria-controls="profile-usage"')}<div class="profile-usage" id="profile-usage" data-usage hidden></div>${action(icons.personalize, "Personalization")}${action(icons.settings, "Settings", 'data-profile-settings aria-expanded="false" aria-controls="profile-settings"')}<div class="profile-usage" id="profile-settings" data-settings hidden><button type="button" class="profile-sample" data-sample-run>Watch a sample run</button></div></div>
+    <div class="profile-actions">${action(icons.profile, "Profile")}${action(icons.usage, "Usage", 'data-profile-usage aria-expanded="false" aria-controls="profile-usage"')}<div class="profile-usage" id="profile-usage" data-usage hidden></div>${action(icons.personalize, "Personalization")}${sample ? `${action(icons.settings, "Settings", 'data-profile-settings aria-expanded="false" aria-controls="profile-settings"')}<div class="profile-usage" id="profile-settings" data-settings hidden><button type="button" class="profile-sample" data-sample-run>Watch a sample run</button></div>` : ""}</div>
     <div class="profile-actions">${action(icons.help, "Help")}${logOut}</div>`;
 }
 
@@ -45,7 +45,7 @@ export function createProfileMenu({ user, signOut, icons, usage, onOpen, onSampl
   menu.tabIndex = -1;
   menu.setAttribute("role", "dialog");
   menu.setAttribute("aria-label", "Profile");
-  menu.innerHTML = profileMenuMarkup({ user, signOut, icons });
+  menu.innerHTML = profileMenuMarkup({ user, signOut, icons, sample: Boolean(onSampleRun) });
   document.body.append(menu);
 
   let anchorId = "";
@@ -114,7 +114,7 @@ export function createProfileMenu({ user, signOut, icons, usage, onOpen, onSampl
     if (event.newState === "open") {
       sync();
       reveal("usage", false);
-      reveal("settings", false);
+      if (onSampleRun) reveal("settings", false);
       menu.scrollTop = 0;
       menu.focus({ preventScroll: true });
       onOpen();
@@ -123,11 +123,11 @@ export function createProfileMenu({ user, signOut, icons, usage, onOpen, onSampl
       if (focusWasInside) anchor()?.focus({ preventScroll: true });
     }
   });
-  for (const name of ["usage", "settings"]) {
+  for (const name of onSampleRun ? ["usage", "settings"] : ["usage"]) {
     menu.querySelector(`[data-profile-${name}]`).addEventListener("click", (event) => reveal(name, event.currentTarget.getAttribute("aria-expanded") !== "true"));
   }
   // Cleared after hidePopover, whose beforetoggle runs first: focus then moves to the dialog.
-  menu.querySelector("[data-sample-run]").addEventListener("click", () => { menu.hidePopover(); focusWasInside = false; onSampleRun(); });
+  menu.querySelector("[data-sample-run]")?.addEventListener("click", () => { menu.hidePopover(); focusWasInside = false; onSampleRun(); });
   window.addEventListener("resize", () => { if (isOpen()) { if (anchor()?.offsetParent) place(); else menu.hidePopover(); } });
   document.addEventListener("scroll", (event) => { if (isOpen() && event.target !== menu) place(); }, true);
 

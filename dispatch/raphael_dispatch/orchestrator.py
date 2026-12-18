@@ -26,6 +26,7 @@ from raphael_agent.graph.nodes import (
 from raphael_agent.graph.state import initial_run_state
 from raphael_agent.store import RunStore
 from raphael_agent.sandbox_config import secret_fixture_args
+from raphael_agent.simulation_guard import ERROR_CODE as SIMULATION_ERROR, simulation_refusal
 from raphael_agent.validation import rollout_resource
 from raphael_agent.store.patch_content import without_patch_content
 from raphael_agent.escalation_validation import escalation_failure_updates
@@ -714,6 +715,12 @@ class Orchestrator:
         result = payload.get("result") or {}
         state["sandbox_id"] = result.get("sandbox_id")
         state["sandbox_backend"] = result.get("cluster_backend")
+        refused = simulation_refusal(backend=state["sandbox_backend"])
+        if refused:
+            state["errors"] = list(state.get("errors") or []) + [{"code": SIMULATION_ERROR, "message": refused, "retryable": False}]
+            state["status"] = "failed_closed"
+            state["terminal_reason"] = SIMULATION_ERROR
+            return [self._terminal(state, "failed")]
         return [self._issue_action(state, "deploy_revision", self._deploy_args(state))]
 
     @staticmethod

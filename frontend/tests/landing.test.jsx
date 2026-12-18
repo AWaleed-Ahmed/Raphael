@@ -210,10 +210,12 @@ test("handoff attachments expand independently and collapse again", () => {
   }
 });
 
-test("header and closing actions lead to the demo console", () => {
+test("header and closing actions lead to sign in, never a demo console", () => {
   const view = render(<><Header /><Closing /></>);
-  assert.equal(view.getByRole("link", { name: "Open demo console" }).getAttribute("href"), "/console/");
-  assert.equal(view.getByRole("link", { name: "Open the demo console" }).getAttribute("href"), "/console/");
+  const links = view.getAllByRole("link", { name: /^Sign in/ });
+  assert.equal(links.length, 2);
+  for (const link of links) assert.equal(link.getAttribute("href"), "/auth/login/");
+  assert.equal(view.queryByText(/demo/i), null);
 });
 
 function IntroState() {

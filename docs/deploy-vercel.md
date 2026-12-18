@@ -83,7 +83,7 @@ Create both from the same GitHub repo (**Add New → Project**). Do not deploy y
 | Root Directory | `frontend` |
 | Framework Preset | Next.js (detected) |
 | Node.js Version | 24.x (`package.json` requires `>=24.22.1 <25`) |
-| Build Command | leave as is (`frontend/vercel.json` sets `VITE_RAPHAEL_API_URL=/api/core`; without it the console ships demo data) |
+| Build Command | leave as is (`frontend/vercel.json` sets `VITE_RAPHAEL_API_URL=/api/core`; without it the console has no core and shows an error; demo data only appears with the explicit `VITE_RAPHAEL_DEMO=1`, never set it in Vercel) |
 
 Write down the two production URLs: `CORE = https://<core>.vercel.app`, `CONSOLE = https://<console>.vercel.app`.
 Set environment variables for **Production only**. Leave **Preview** empty: previews then have no database and fail closed instead of writing to production.
@@ -200,7 +200,8 @@ Then, in order:
 | Webhook 202 but no run for a repo | `installation` was never received (no tenant), or the repo is not selected for the app |
 | Sign-in bounces to `/?login=failed` | callback URL and `RAPHAEL_GITHUB_OAUTH_REDIRECT_URI` differ, or client secret wrong |
 | `/?login=unavailable` | console `RAPHAEL_CORE_URL` unset or wrong |
-| Console shows `run-kgroot-7f31` | console built without `VITE_RAPHAEL_API_URL`; redeploy it without overriding the build command |
+| Console says "Couldn’t load your runs" | console built without `VITE_RAPHAEL_API_URL`, or `RAPHAEL_CORE_URL` is wrong/unreachable; redeploy without overriding the build command |
+| Console shows `run-kgroot-7f31` | `VITE_RAPHAEL_DEMO=1` was set in the build environment; remove it and redeploy |
 | `keepalive` returns 503 | `CRON_SECRET` unset on core |
 | `/health` returns 503 listing problems | a production secret is missing, usually `RAPHAEL_WEBHOOK_TOKEN_SECRET` or `RAPHAEL_GITHUB_WEBHOOK_SECRET` |
 | Jobs never leave `pending` | connector token revoked, wrong tenant id, or `RAPHAEL_DISPATCH_BRIDGE_ENABLED` not `1` |

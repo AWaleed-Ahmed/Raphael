@@ -9,9 +9,11 @@ import { autoRange, demoHistory, healthBody, healthCard, healthSeries, mountHeal
 import { playSampleRun } from "./sample-run.js";
 import { createIntegrations } from "./integrations.js";
 import "./integrations.css";
+import { loadErrorCard, noRunsCard, staleNote } from "./live-states.js";
+import { resolveMode, runsFailed, runsLoaded } from "./mode.js";
 import { DEMO_IDENTITY, TENANT_KEY, applyTenantSwitch, identityView, pickTenant, roleAllows, userInitials } from "./session.js";
 
-const API_BASE = (import.meta.env.VITE_RAPHAEL_API_URL || "").replace(/\/$/, "");
+const { apiBase: API_BASE, demo: DEMO } = resolveMode(import.meta.env);
 
 const mockRuns = [
   {
@@ -233,20 +235,21 @@ const mockDetails = {
 function viewOf(hash) { return hash === "#integrations" ? "integrations" : parseView(hash); }
 
 const state = {
-  // Live mode starts empty and loads real runs at startup; demo mode shows the samples.
-  runs: API_BASE ? [] : [...mockRuns],
+  // Only the explicit demo opt-in shows the samples; live mode starts empty and loads real runs.
+  runs: DEMO ? [...mockRuns] : [],
+  loadError: "",
   selectedRunId: "run-kgroot-7f31",
   filter: "all",
   query: "",
   loading: false,
-  demoMode: !API_BASE,
+  demoMode: DEMO,
   toast: null,
   sidebarCollapsed: loadCollapsed(),
   metrics: null,
   metricsError: "",
   // /v1/me payload; demo mode shows a labelled demo identity instead of a real user.
-  me: API_BASE ? null : DEMO_IDENTITY,
-  tenantId: API_BASE ? "" : DEMO_IDENTITY.tenants[0].tenant_id,
+  me: DEMO ? DEMO_IDENTITY : null,
+  tenantId: DEMO ? DEMO_IDENTITY.tenants[0].tenant_id : "",
   noInstallation: false,
   view: viewOf(window.location.hash),
   // Chart period; null lets the data pick one until the reader does.
@@ -256,7 +259,7 @@ const state = {
 };
 
 // The signed-in user as the shell shows it, from GET /v1/me (see ensureTenant).
-const currentUser = () => identityView(state.me, currentTenant(), { demo: !API_BASE, formatDate });
+const currentUser = () => identityView(state.me, currentTenant(), { demo: DEMO, formatDate });
 
 function icon(name) {
   const paths = {
@@ -350,11 +353,19 @@ function breadcrumbs(view) {
   return `<span>Workspace</span><b>/</b>${trail.map((text) => `<span>${text}</span><b>/</b>`).join("")}<strong>${last}</strong>`;
 }
 
+// Live mode with nothing to list: the load failed, or there are no runs yet. Never the samples.
+function liveStateView(view, records, selected) {
+  if (state.demoMode || state.noInstallation || view === "integrations" || state.loading) return "";
+  if (state.runs.length) return state.loadError ? staleNote(state.loadError) + pageView(view, records, selected) : "";
+  if (state.loadError) return loadErrorCard({ message: state.loadError, refreshIcon: icon("refresh") });
+  return state.me || !PROXIED ? noRunsCard({ appSlug: APP_SLUG, externalIcon: icon("external") }) : "";
+}
+
 function pageView(view, records, selected) {
   if (view === "overview") return overviewView(records);
   if (view !== "integrations") return groupView(view, records, selected);
-  // Behind the proxy, live mode falls back to the samples when the core is unreachable: they say nothing about sources.
-  return integrations.view({ runs: state.runs, loading: state.loading, unavailable: Boolean(API_BASE) && state.demoMode, capped: isCapped(), ago: relativeDate });
+  // When the runs could not be loaded, source activity is unknown.
+  return integrations.view({ runs: state.runs, loading: state.loading, unavailable: Boolean(state.loadError), capped: isCapped(), ago: relativeDate });
 }
 
 // Full run records the console already holds: the samples, or those fetched for the detail panel.
@@ -543,9 +554,9 @@ function render() {
         <div class="sidebar-footer"><button type="button" class="user-row" id="profile-trigger-side" popovertarget="profile-menu" aria-haspopup="dialog" aria-expanded="false" aria-label="Profile: ${esc(user.name)}" data-tip="${esc(user.name)}"><span class="user-avatar" aria-hidden="true">${esc(user.initials)}</span><span class="user-text"><strong>${esc(user.name)}</strong><span title="${esc([user.role, user.session].filter(Boolean).join(" · "))}">${esc(user.role)}</span></span><span class="chevron" aria-hidden="true">⌄</span></button></div>
       </aside>
       <main class="main-content ${state.noInstallation ? "no-installation" : ""}" tabindex="-1">
-        <header class="topbar"><div class="breadcrumbs">${breadcrumbs(view)}</div><div class="topbar-actions">${state.demoMode ? "" : `<div class="connection-pill"><span></span>Agent connected</div>`}<button class="icon-button" title="Refresh" data-action="refresh">${icon("refresh")}</button><button type="button" class="topbar-avatar" id="profile-trigger-top" popovertarget="profile-menu" data-placement="below" aria-haspopup="dialog" aria-expanded="false" aria-label="Profile: ${esc(user.name)}">${esc(user.initials)}</button></div></header>
+        <header class="topbar"><div class="breadcrumbs">${breadcrumbs(view)}</div><div class="topbar-actions">${state.demoMode || state.loadError ? "" : `<div class="connection-pill"><span></span>Agent connected</div>`}<button class="icon-button" title="Refresh" data-action="refresh">${icon("refresh")}</button><button type="button" class="topbar-avatar" id="profile-trigger-top" popovertarget="profile-menu" data-placement="below" aria-haspopup="dialog" aria-expanded="false" aria-label="Profile: ${esc(user.name)}">${esc(user.initials)}</button></div></header>
         ${state.noInstallation ? installScreen() : ""}<section class="page-content">
-          <div class="overview-view ${entering && state.animateView ? "view-enter" : ""}">${pageView(view, records, selected)}</div>
+          <div class="overview-view ${entering && state.animateView ? "view-enter" : ""}">${liveStateView(view, records, selected) || pageView(view, records, selected)}</div>
         </section>
       </main>
     </div>
@@ -709,6 +720,8 @@ async function ensureTenant() {
     const response = await fetch(`${API_BASE}/v1/me/`, { headers: { Accept: "application/json" } });
     if (response.status === 401) { window.location.assign("/auth/login/"); await new Promise(() => {}); }
     const me = await response.json().catch(() => ({}));
+    // A core that is down or erroring is not "no installation": say so, and let a retry ask again.
+    if (!response.ok) { tenantReady = null; throw new Error(me?.error?.message || `Core answered ${response.status}`); }
     const chosen = pickTenant(me.tenants, storedTenant());
     try { if (chosen) localStorage.setItem(TENANT_KEY, chosen); else localStorage.removeItem(TENANT_KEY); } catch {}
     state.me = me; state.tenantId = chosen; state.noInstallation = !chosen;
@@ -744,7 +757,7 @@ function workspaceSwitcher() {
   const tenants = state.me?.tenants || [];
   const tenant = currentTenant();
   const name = tenant?.github_login || (PROXIED ? "No workspace" : "Agent workspace");
-  const kind = !API_BASE ? "Demo workspace" : tenant?.account_type === "User" ? "Personal account" : tenant ? "Organization" : "Workspace";
+  const kind = DEMO ? "Demo workspace" : tenant?.account_type === "User" ? "Personal account" : tenant ? "Organization" : "Workspace";
   const picker = tenants.length > 1 ? `<select class="workspace-select" data-tenant-select aria-label="Switch workspace, current ${esc(name)}">${tenants.map((item) => `<option value="${esc(item.tenant_id)}" ${item.tenant_id === state.tenantId ? "selected" : ""}>${esc(item.github_login)} · ${esc(label(item.role))}</option>`).join("")}</select><span class="chevron" aria-hidden="true">⌄</span>` : "";
   return `<div class="workspace-switcher ${picker ? "can-switch" : ""}" data-tip="${esc(name)}${picker ? " · Switch workspace" : ""}"><div class="workspace-avatar" aria-hidden="true">${tenant || !PROXIED ? esc(userInitials(name).slice(0, 1)) : "–"}</div><div class="workspace-text"><small>${esc(kind)}</small><strong title="${esc(name)}">${esc(name)}</strong></div>${picker}</div>`;
 }
@@ -769,23 +782,24 @@ async function request(path, options = {}) {
 
 async function loadRuns(showLoading = true) {
   if (showLoading) { state.loading = true; render(); }
-  if (!API_BASE) { state.loading = false; state.toast = { kind: "success", message: "Demo data refreshed" }; render(); return; }
-  try { const payload = await request("/v1/runs?limit=100"); state.runs = payload.runs || []; state.demoMode = false; state.toast = { kind: "success", message: "Runs refreshed" }; } catch (error) { if (state.noInstallation) { state.demoMode = false; state.runs = []; return; } state.demoMode = true; if (!state.runs.length) state.runs = [...mockRuns]; state.toast = { kind: "error", message: "Agent unavailable — showing demo data" }; } finally { state.loading = false; render(); }
+  if (DEMO) { state.loading = false; state.toast = { kind: "success", message: "Demo data refreshed" }; render(); return; }
+  if (!API_BASE) { runsFailed(state, new Error("This console build has no core URL (VITE_RAPHAEL_API_URL).")); state.loading = false; render(); return; }
+  try { const payload = await request("/v1/runs?limit=100"); runsLoaded(state, payload.runs || []); state.toast = { kind: "success", message: "Runs refreshed" }; } catch (error) { if (state.noInstallation) { state.runs = []; state.loadError = ""; return; } runsFailed(state, error); state.toast = { kind: "error", message: "Couldn’t reach Raphael core" }; } finally { state.loading = false; render(); }
 }
 
 async function apiAction(runId, verb, outcome, notes) {
-  if (!API_BASE) { const run = state.runs.find((item) => item.run_id === runId); if (run && verb === "escalate") run.status = "escalated"; if (run && verb === "retry") run.status = "running"; return { run_id: runId, status: run?.status }; }
+  if (DEMO) { const run = state.runs.find((item) => item.run_id === runId); if (run && verb === "escalate") run.status = "escalated"; if (run && verb === "retry") run.status = "running"; return { run_id: runId, status: run?.status }; }
   return request(`/v1/runs/${encodeURIComponent(runId)}/actions`, { method: "POST", body: JSON.stringify({ verb, action_id: crypto.randomUUID(), ...(outcome ? { outcome } : {}), ...(notes ? { notes } : {}) }) });
 }
 
 async function apiCreate(body) {
-  if (!API_BASE) { const run = { run_id: `run-manual-${Math.random().toString(16).slice(2, 8)}`, status: "pending", repository: body.repository, commit_sha: body.commit_sha, created_at: new Date().toISOString(), updated_at: new Date().toISOString(), failure_class: null, trigger_kind: body.trigger_kind }; state.runs.unshift(run); mockDetails[run.run_id] = { ...run, diagnosis: {}, evidence: [], audit_events: [] }; state.selectedRunId = run.run_id; return run; }
+  if (DEMO) { const run = { run_id: `run-manual-${Math.random().toString(16).slice(2, 8)}`, status: "pending", repository: body.repository, commit_sha: body.commit_sha, created_at: new Date().toISOString(), updated_at: new Date().toISOString(), failure_class: null, trigger_kind: body.trigger_kind }; state.runs.unshift(run); mockDetails[run.run_id] = { ...run, diagnosis: {}, evidence: [], audit_events: [] }; state.selectedRunId = run.run_id; return run; }
   return request("/v1/runs", { method: "POST", body: JSON.stringify(body) });
 }
 
 window.addEventListener("keydown", (event) => { if (event.key === "Escape") closeModal(); });
 const tooltips = createTooltips();
-const integrations = createIntegrations({ request, demo: !API_BASE, canOperate, workspace: () => currentTenant()?.github_login || "this workspace", rerender: () => { if (state.view === "integrations") render(); } });
+const integrations = createIntegrations({ request, demo: DEMO, canOperate, workspace: () => currentTenant()?.github_login || "this workspace", rerender: () => { if (state.view === "integrations") render(); } });
 const profileMenu = createProfileMenu({
   user: currentUser(),
   // Logging out needs the proxy's session cookie; demo and direct-token builds have none.
@@ -793,8 +807,8 @@ const profileMenu = createProfileMenu({
   icons: { profile: icon("user"), usage: icon("chart"), personalize: icon("sliders"), settings: icon("settings"), help: icon("help"), logOut: icon("logout") },
   usage: usageData,
   onOpen: loadMetrics,
-  onSampleRun: watchSampleRun,
+  onSampleRun: DEMO ? watchSampleRun : null,
 });
 render();
 // Live mode: fetch real runs immediately instead of waiting for a manual refresh.
-if (API_BASE) loadRuns();
+if (!DEMO) loadRuns();
