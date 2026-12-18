@@ -9,6 +9,7 @@ import { autoRange, demoHistory, healthBody, healthCard, healthSeries, mountHeal
 import { playSampleRun } from "./sample-run.js";
 import { createIntegrations } from "./integrations.js";
 import "./integrations.css";
+import "./settings.css";
 import { loadErrorCard, noRunsCard, staleNote } from "./live-states.js";
 import { resolveMode, runsFailed, runsLoaded } from "./mode.js";
 import { DEMO_IDENTITY, TENANT_KEY, applyTenantSwitch, identityView, pickTenant, roleAllows, userInitials } from "./session.js";

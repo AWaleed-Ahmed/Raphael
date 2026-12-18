@@ -32,7 +32,7 @@ export function verdictSummary(verdict) {
   if (!verdict) return null;
   const checks = verdict.checks || [];
   const failed = checks.filter((check) => !check.ok).length;
-  return { go: Boolean(verdict.go), total: checks.length, failed, headline: verdict.go ? "All safety checks pass" : `${failed} of ${checks.length} safety check${checks.length === 1 ? "" : "s"} need${failed === 1 ? "s" : ""} attention` };
+  return { go: Boolean(verdict.go), total: checks.length, failed, headline: verdict.go ? "All safety checks pass" : failed === 1 ? `1 of ${checks.length} safety checks needs attention` : `${failed} of ${checks.length} safety checks need attention` };
 }
 
 // request() throws errors with status and payload. The core answers 409 with the verdict for NO-GO.
