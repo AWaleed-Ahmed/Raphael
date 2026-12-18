@@ -14,3 +14,12 @@ def _isolated_agent_data_dir(monkeypatch, tmp_path):
     data_dir = tmp_path / "agent-data"
     data_dir.mkdir()
     monkeypatch.setenv("RAPHAEL_AGENT_DATA_DIR", str(data_dir))
+
+
+@pytest.fixture(autouse=True)
+def _fresh_rate_limit_counters():
+    """In-memory limiter counters are process-wide; never let one test spend another's budget."""
+    from raphael_agent import quotas
+
+    quotas._MEMORY._data.clear()
+    yield
