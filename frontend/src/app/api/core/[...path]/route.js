@@ -13,6 +13,9 @@ const ALLOWED = [
   /^v1\/connectors\/[\w.-]+$/,
   /^v1\/feedback$/,
   /^v1\/metrics$/,
+  /^v1\/pilot\/go-nogo$/,
+  /^v1\/tenant$/,
+  /^v1\/webhook-token$/,
 ];
 
 async function forward(request, context) {
@@ -44,13 +47,14 @@ async function forward(request, context) {
     return jsonError(502, "upstream_error", "core is unreachable");
   }
   // Rebuild headers: never pass core cookies or hop-by-hop headers to the browser.
-  return new Response(upstream.body, {
-    status: upstream.status,
-    headers: {
-      "Content-Type": upstream.headers.get("content-type") || "application/json",
-      "Cache-Control": "no-store",
-    },
-  });
+  const reply = {
+    "Content-Type": upstream.headers.get("content-type") || "application/json",
+    "Cache-Control": "no-store",
+  };
+  // A rate-limited answer says when to come back; the console shows that wait.
+  const retryAfter = upstream.headers.get("retry-after");
+  if (retryAfter) reply["Retry-After"] = retryAfter;
+  return new Response(upstream.body, { status: upstream.status, headers: reply });
 }
 
 export const GET = forward;

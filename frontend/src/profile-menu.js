@@ -3,12 +3,16 @@
 const POPOVER_ID = "profile-menu";
 const GAP = 8;
 
+import { usageRows } from "./metrics.js";
+
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" }[char]));
 const count = (value) => new Intl.NumberFormat("en").format(Number(value) || 0);
 
 // Demo mode only (VITE_RAPHAEL_DEMO=1): it has no /v1/metrics, so count the sample runs it shows.
 export function demoMetrics(runs, records) {
-  return { runs_total: runs.length, patch_attempts_total: records.reduce((sum, record) => sum + (Number(record.attempt_count?.patch) || 0), 0) };
+  const by_terminal_status = {};
+  for (const run of runs) by_terminal_status[run.status] = (by_terminal_status[run.status] || 0) + 1;
+  return { runs_total: runs.length, by_terminal_status, patch_attempts_total: records.reduce((sum, record) => sum + (Number(record.attempt_count?.patch) || 0), 0) };
 }
 
 const row = (name, value) => `<div class="usage-row"><dt title="${name}">${name}</dt><dd>${value}</dd></div>`;
@@ -16,7 +20,7 @@ const row = (name, value) => `<div class="usage-row"><dt title="${name}">${name}
 export function usageSection({ metrics = null, error = "" }) {
   if (!metrics) return `<p class="usage-note">${error ? "Usage is unavailable. Reopen to retry." : "Loading usage…"}</p>`;
   const stale = error ? `<p class="usage-note">Could not refresh.</p>` : "";
-  return `<dl>${row("Runs", count(metrics.runs_total))}${row("Patch attempts", count(metrics.patch_attempts_total))}</dl>${stale}`;
+  return `<dl>${usageRows(metrics)}</dl>${stale}`;
 }
 
 const action = (icon, text, attributes = "", type = "button") => `<button type="${type}" class="profile-action" ${attributes}>${icon}<span>${text}</span></button>`;

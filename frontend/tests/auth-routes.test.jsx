@@ -121,6 +121,21 @@ test("proxy refuses cross-origin writes and forwards same-origin ones", async ()
   assert.equal(new TextDecoder().decode(calls[0].init.body), '{"label":"x"}');
 });
 
+test("proxy passes the settings endpoints and the Retry-After of a rate-limited answer", async () => {
+  const cookie = "raphael_session=rs_abc";
+  mockCore((url) => (url.endsWith("/actions") ? Response.json({ error: { code: "rate_limited" } }, { status: 429, headers: { "retry-after": "17" } }) : Response.json({ ok: true }, { status: 409 })));
+  const checks = await proxyGet(req("/api/core/v1/pilot/go-nogo/", { cookie }), ctx("v1", "pilot", "go-nogo"));
+  assert.equal(checks.status, 409);
+  assert.equal(calls[0].url, `${CORE}/v1/pilot/go-nogo`);
+  assert.equal((await proxyGet(req("/api/core/v1/webhook-token/", { cookie }), ctx("v1", "webhook-token"))).status, 409);
+  const erased = await proxyDelete(req("/api/core/v1/tenant/", { method: "DELETE", cookie, origin: SITE, body: '{"confirm":"gh-1"}' }), ctx("v1", "tenant"));
+  assert.equal(erased.status, 409);
+  assert.equal(calls[2].init.method, "DELETE");
+  const limited = await proxyPost(req("/api/core/v1/runs/r1/actions/", { method: "POST", cookie, origin: SITE, body: "{}" }), ctx("v1", "runs", "r1", "actions"));
+  assert.equal(limited.status, 429);
+  assert.equal(limited.headers.get("retry-after"), "17");
+});
+
 test("proxy reports an unreachable core as 502", async () => {
   mockCore(() => { throw new TypeError("fetch failed"); });
   const response = await proxyGet(req("/api/core/v1/me/", { cookie: "raphael_session=rs_abc" }), ctx("v1", "me"));
