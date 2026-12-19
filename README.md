@@ -25,8 +25,7 @@ The fix is proposed by an LLM that runs in *your* Ignis connector with *your*
 key (bring your own key: any OpenAI-compatible endpoint or a local model);
 Raphael never stores the key. Local trained models are off. This is a free,
 non-commercial personal project with no warranty: see [TERMS.md](TERMS.md),
-[PRIVACY.md](PRIVACY.md) and [SECURITY.md](SECURITY.md) (the first two are
-drafts pending owner review).
+[PRIVACY.md](PRIVACY.md) and [SECURITY.md](SECURITY.md).
 
 The two projects have distinct jobs: Raphael owns diagnosis, patch policy and
 GitHub delivery; Ignis runs the sandbox. Production stays read-only, and a human
