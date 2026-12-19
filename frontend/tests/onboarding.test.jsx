@@ -80,12 +80,40 @@ test("the tenant in use decides the role, not the first one listed", () => {
 });
 
 test("the helm command carries the values, quotes odd ones and keeps holes visible", () => {
-  assert.equal(helmCommand({ url: "https://core.example.com", tenantId: "t1", token: "rc_abc123" }), "helm upgrade --install ignis ./deploy/helm/ignis \\\n  --namespace ignis --create-namespace \\\n  --set raphael.url=https://core.example.com \\\n  --set raphael.tenantId=t1 \\\n  --set raphael.token=rc_abc123");
+  assert.equal(helmCommand({ url: "https://core.example.com", tenantId: "t1", token: "rc_abc123" }), "helm upgrade --install ignis oci://ghcr.io/awaleed-ahmed/charts/ignis \\\n  --namespace ignis --create-namespace \\\n  --set raphael.url=https://core.example.com \\\n  --set raphael.tenantId=t1 \\\n  --set raphael.token=rc_abc123");
   const empty = helmCommand({});
   assert.match(empty, /raphael\.url=<raphael-url>/);
   assert.match(empty, /raphael\.tenantId=<tenant-id>/);
   assert.match(empty, /raphael\.token=<connector-token>/);
   assert.match(helmCommand({ url: "https://x/y?a=1&b=2" }), /raphael\.url='https:\/\/x\/y\?a=1&b=2'/);
+  // Self-builders keep the checkout path.
+  assert.match(helmCommand({ local: true }), /^helm upgrade --install ignis \.\/deploy\/helm\/ignis /);
+});
+
+test("the installation link goes to the installation's own page when /v1/me gives its id", () => {
+  assert.equal(installationSettingsUrl(tenant("operator", { installation_id: 555 })), "https://github.com/settings/installations/555");
+  assert.equal(installationSettingsUrl(tenant("operator", { installation_id: 7, account_type: "Organization", github_login: "acme" })), "https://github.com/organizations/acme/settings/installations/7");
+  assert.equal(installationSettingsUrl(tenant("operator", { installation_id: null })), "https://github.com/settings/installations");
+});
+
+test("the repositories step lists the selected repositories read-only, with their states", () => {
+  const ctx = { appSlug: "raphael-app", dispatchUrl: "", icons: { check: "", external: "" } };
+  const page = (repositories) => setupView(deriveSetup({ me: me(tenant("operator", { installation_id: 555 })), tenantId: "t1", connectors: ready(conn()), repositories }), ctx);
+  const listed = page({ status: "ready", items: [{ full_name: "acme/api" }, { full_name: "acme/<web>" }] });
+  assert.match(listed, /<code>acme\/api<\/code>/);
+  assert.match(listed, /<code>acme\/&lt;web&gt;<\/code>/);
+  assert.match(listed, /2 selected on GitHub/);
+  assert.match(listed, /href="https:\/\/github\.com\/settings\/installations\/555"/);
+  assert.doesNotMatch(listed, /<input[^>]*repo/i);
+  assert.match(page({ status: "ready", items: [] }), /No repositories are selected yet/);
+  assert.match(page({ status: "loading", items: [] }), /Loading the repositories/);
+  assert.match(page({ status: "error", items: [] }), /couldn’t be loaded/);
+});
+
+test("the connect step shows the published chart and a note for self-builders", () => {
+  const page = setupView(deriveSetup({ me: me(tenant()), tenantId: "t1", connectors: ready() }), { appSlug: "x", dispatchUrl: "https://core.example.com", icons: { check: "", external: "" } });
+  assert.match(page, /oci:\/\/ghcr\.io\/awaleed-ahmed\/charts\/ignis/);
+  assert.match(page, /Building Ignis yourself\?[^]*\.\/deploy\/helm\/ignis/);
 });
 
 test("install and installation settings links", () => {

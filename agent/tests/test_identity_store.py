@@ -154,7 +154,7 @@ def test_session_info_lists_active_tenants(store):
     info = store.session_info(token)
     assert info["github_login"] == "octo" and info["github_user_id"] == 7
     assert info["tenants"] == [{"tenant_id": "gh-100", "role": "operator", "github_login": "acme",
-                                "account_type": "Organization"}]
+                                "account_type": "Organization", "installation_id": 1}]
     store.revoke_session(token)
     assert store.session_info(token) is None
 

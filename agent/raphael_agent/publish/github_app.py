@@ -36,6 +36,10 @@ def private_key_pem() -> str | None:
     return None
 
 
+def app_key_configured() -> bool:
+    return bool(app_id() and private_key_pem())
+
+
 def app_auth_configured() -> bool:
     return bool(app_id() and installation_id() and private_key_pem())
 
@@ -81,9 +85,14 @@ def build_app_jwt(*, now: int | None = None) -> str:
 def fetch_installation_token(
     *,
     client: httpx.Client | None = None,
+    installation: str | int | None = None,
 ) -> str:
-    """Exchange App JWT for an installation access token."""
-    inst = installation_id()
+    """Exchange App JWT for an installation access token.
+
+    ``installation`` is the tenant's own installation id; the global
+    ``RAPHAEL_GITHUB_INSTALLATION_ID`` is only the legacy single-tenant fallback.
+    """
+    inst = str(installation) if installation else installation_id()
     if not inst:
         raise RuntimeError("RAPHAEL_GITHUB_INSTALLATION_ID not set")
     jwt = build_app_jwt()

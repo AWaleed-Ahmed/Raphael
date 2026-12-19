@@ -15,6 +15,8 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
+from raphael_agent.timeutil import utc_now
+
 
 def bridge_enabled() -> bool:
     return os.environ.get("RAPHAEL_DISPATCH_BRIDGE_ENABLED", "0").strip() in {
@@ -115,11 +117,26 @@ def submit_to_dispatch(
                 for key in ("tenant_id", "company_id", "client_id")
                 if seed.get(key) is not None
             },
+            link={
+                key: value
+                for key, value in (
+                    ("failure_fingerprint", run.get("failure_fingerprint")),
+                    ("incident_run_id", run.get("run_id")),
+                )
+                if value
+            },
         )
 
         # Store correlation metadata on the run record
         bridge_meta = seed.get("_bridge_metadata", {})
         run["dispatch_job_id"] = bridge_meta.get("dispatch_job_id")
+        # The dispatch job run now owns this incident. Close the ingest record (it never progresses on its
+        # own) and point it at the job run, so the console shows one run per incident.
+        if run["dispatch_job_id"]:
+            run["superseded_by"] = run["dispatch_job_id"]
+            run["status"] = "cancelled"
+            run["terminal_reason"] = f"handed to dispatch job {run['dispatch_job_id']}"
+            run["updated_at"] = utc_now()
         run["narrowed_location_source"] = bridge_meta.get(
             "narrowed_location_source", "default"
         )

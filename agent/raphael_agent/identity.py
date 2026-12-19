@@ -255,7 +255,7 @@ class IdentityStore:
             if user is None:
                 return None
             tenants = conn.execute(
-                """SELECT a.tenant_id, a.role, t.github_login, t.account_type FROM session_access a
+                """SELECT a.tenant_id, a.role, t.github_login, t.account_type, t.installation_id FROM session_access a
                    JOIN tenants t ON t.tenant_id = a.tenant_id AND t.status = 'active'
                    WHERE a.token_sha256 = ? ORDER BY t.github_login""",
                 (token_hash(token),),
@@ -369,6 +369,19 @@ class IdentityStore:
         if not repos:
             return None
         return {"tenant_id": selected["tenant_id"], "role": selected["role"], "repositories": repos}
+
+    def tenant_installation(self, tenant_id: str) -> tuple[bool, int | None]:
+        """(known, installation_id) for an active tenant; (False, None) when the tenant is unknown or disabled."""
+        conn = self._connect(create=False)
+        if conn is None:
+            return False, None
+        try:
+            row = conn.execute(
+                "SELECT installation_id FROM tenants WHERE tenant_id = ? AND status = 'active'", (tenant_id,)
+            ).fetchone()
+        finally:
+            conn.close()
+        return (False, None) if row is None else (True, row["installation_id"])
 
     def tenant_status(self, tenant_id: str) -> str | None:
         conn = self._connect(create=False)

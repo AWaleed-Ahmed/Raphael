@@ -48,3 +48,7 @@
 @media (max-width: 640px) { .ob-step { grid-template-columns: 28px minmax(0, 1fr); padding: var(--space-4); } .ob-done { flex-direction: column; } }
 @media (prefers-reduced-motion: reduce) { .ob-page button:active { transform: none; } }
 .int-dialog:has(.int-command) { width: min(600px, calc(100vw - 32px)); }
+
+.ob-repos { display: flex; flex-wrap: wrap; gap: var(--space-2); max-width: 62ch; margin: 0; padding: 0; list-style: none; }
+.ob-repos li { padding: 2px var(--space-3); border: 1px solid var(--line); border-radius: 999px; background: var(--sunken); }
+.ob-repos code { color: var(--text); font-family: "DM Mono", monospace; font-size: var(--text-xs); overflow-wrap: anywhere; }

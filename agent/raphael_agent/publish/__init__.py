@@ -9,7 +9,8 @@ from raphael_agent.publish.branch import branch_name_for_run, pr_title_for_run
 from raphael_agent.publish.config import (
     base_branch,
     effective_publish_mode,
-    github_token,
+    InstallationRequired,
+    github_token_for_run,
     partner_mode,
 )
 from raphael_agent.publish.github_client import GitHubApiError, GitHubPublisher
@@ -57,6 +58,16 @@ def _dry_run_url(owner: str, repo: str, *, base: str, branch: str) -> str:
         f"https://github.com/{owner}/{repo}/compare/{base}...{branch}"
         f"?expand=1&raphael_dry_run=1"
     )
+
+
+def _run_token(run: dict[str, Any]) -> tuple[str | None, str | None]:
+    """(token, installation_error) for publishing this run's tenant."""
+    try:
+        return github_token_for_run(run), None
+    except InstallationRequired as exc:
+        return None, str(exc)
+    except Exception:  # noqa: BLE001 — a failed token exchange fails closed like a missing token
+        return None, None
 
 
 def _fail(
@@ -250,7 +261,18 @@ def _publish_issue_snippet(
         _maybe_record_publish_feedback(run, result)
         return result
 
-    if not github_token() and github is None:
+    token, no_installation = _run_token(run) if github is None else (None, None)
+    if no_installation:
+        return _fail(
+            error="installation_required",
+            message=no_installation,
+            result_id=result_id,
+            branch="",
+            base=base,
+            mode=mode,
+            delivery="issue_snippet",
+        )
+    if not token and github is None:
         return _fail(
             error="github_token_required",
             message="Live issue comment requires RAPHAEL_GITHUB_TOKEN",
@@ -261,7 +283,7 @@ def _publish_issue_snippet(
             delivery="issue_snippet",
         )
 
-    client = github or GitHubPublisher(deadline_at=(run.get("budget_snapshot") or {}).get("deadline_at"))
+    client = github or GitHubPublisher(token=token, deadline_at=(run.get("budget_snapshot") or {}).get("deadline_at"))
     try:
         _require_model_admission(run)
         comment = client.create_issue_comment(
@@ -451,7 +473,17 @@ def publish(
         return result
 
     # live mode
-    if not github_token() and github is None:
+    token, no_installation = _run_token(run) if github is None else (None, None)
+    if no_installation:
+        return _fail(
+            error="installation_required",
+            message=no_installation,
+            result_id=result_id,
+            branch=branch,
+            base=base,
+            mode=mode,
+        )
+    if not token and github is None:
         return _fail(
             error="github_token_required",
             message="Live publish requires RAPHAEL_GITHUB_TOKEN (or GITHUB_TOKEN)",
@@ -489,7 +521,7 @@ def publish(
             mode=mode,
         )
 
-    client = github or GitHubPublisher(deadline_at=(run.get("budget_snapshot") or {}).get("deadline_at"))
+    client = github or GitHubPublisher(token=token, deadline_at=(run.get("budget_snapshot") or {}).get("deadline_at"))
     try:
         from_sha = run["commit_sha"]
         _require_model_admission(run)

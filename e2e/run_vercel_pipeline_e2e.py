@@ -140,7 +140,10 @@ def main() -> int:
         "RAPHAEL_DISPATCH_BRIDGE_ENABLED": "1", "RAPHAEL_FIX_LOOP": "connector",
         "RAPHAEL_PATCH_ENCRYPTION_KEY": __import__("base64").b64encode(os.urandom(32)).decode(),
         "RAPHAEL_GITHUB_WEBHOOK_SECRET": WEBHOOK_SECRET, "CRON_SECRET": CRON_SECRET,
-        "RAPHAEL_GITHUB_APP_ID": APP_ID, "RAPHAEL_GITHUB_INSTALLATION_ID": str(INSTALLATION_ID),
+        # The production profile (RAPHAEL_AUTH_SOURCE=db) refuses to start without a signing secret.
+        "RAPHAEL_WEBHOOK_TOKEN_SECRET": uuid.uuid4().hex + uuid.uuid4().hex,
+        # The global installation id is a deliberately wrong legacy fallback: publishing must use the tenant's own.
+        "RAPHAEL_GITHUB_APP_ID": APP_ID, "RAPHAEL_GITHUB_INSTALLATION_ID": "1",
         "RAPHAEL_GITHUB_APP_PRIVATE_KEY": pem, "RAPHAEL_GITHUB_API_BASE": github.url,
         # Live publish to the fake GitHub, exactly the production allow-list path.
         "RAPHAEL_PARTNER_MODE": "allowlist", "RAPHAEL_PUBLISH_MODE": "live",
@@ -247,6 +250,8 @@ def main() -> int:
         exchanges = [r for r in github.requests if r["path"].endswith("/access_tokens")]
         if not exchanges or exchanges[0]["status"] != 201:
             failures.append(f"installation-token exchange: {[r.get('status') for r in exchanges]}")
+        if {r["path"] for r in exchanges} != {f"/app/installations/{INSTALLATION_ID}/access_tokens"}:
+            failures.append(f"token minted for the wrong installation: {[r['path'] for r in exchanges]}")
         branch_files = {k: v for k, v in github.files.items() if k[0] == "deploy/manifests/app.yaml"}
         fixed = [v for v in branch_files.values() if FIXED_LINE.strip() in v and "port: 9090" not in v]
         if not fixed:
@@ -263,8 +268,22 @@ def main() -> int:
             runs = conn.execute("select run_id, status, payload from raphael_core.runs").fetchall()
             patches = conn.execute("select run_id, ciphertext from raphael_core.final_patches").fetchall()
         print(f"runs in Postgres: {[(r[0][:8], r[1]) for r in runs]}; encrypted patches: {len(patches)}")
+        for row in runs:
+            (out / f"run-{row[0][:12]}.json").write_text(json.dumps(row[2], indent=2, default=str))
         if not runs:
             failures.append("no run was persisted to Postgres")
+        # One run per incident: the webhook's ingest record is closed and linked to the dispatch job run,
+        # and the console's list shows only the job run.
+        ingest = [r for r in runs if r[0].startswith("ghw-")]
+        if len(ingest) != 1 or ingest[0][2].get("superseded_by") != job_id or ingest[0][1] == "pending":
+            failures.append(f"ingest record not handed to the job run: {[(r[0], r[1], r[2].get('superseded_by')) for r in ingest]}")
+        job_runs = [r for r in runs if r[0] == job_id]
+        if len(job_runs) != 1 or job_runs[0][2].get("incident_run_id") != (ingest[0][0] if ingest else None):
+            failures.append("job run does not point back at its ingest record")
+        session = identity.create_session(7, "pipeline-e2e", {TENANT: "reader"})
+        listed = json.load(urlopen(Request(f"{core_url}/v1/runs", headers={"Authorization": f"Bearer {session}"}), timeout=15))
+        if [r["run_id"] for r in listed["runs"]] != [job_id]:
+            failures.append(f"console list is not one run per incident: {[(r['run_id'], r['status']) for r in listed['runs']]}")
         if not patches:
             failures.append("no encrypted final patch row")
         for _, ciphertext in patches:

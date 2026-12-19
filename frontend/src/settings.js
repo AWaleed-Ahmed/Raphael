@@ -84,9 +84,12 @@ function workspaceCard({ tenants, tenantId }) {
   return section("workspace", "Workspace", rows.length > 1 ? "Everything below applies to the workspace you pick." : "Everything below applies to this workspace.", `${picker}<dl class="set-facts">${[fact("Name", esc(current?.github_login || "None")), fact("Workspace ID", `<code>${esc(tenantId || "none")}</code>`)].join("")}</dl>`);
 }
 
-function publishingCard({ safety, operator }) {
-  const mode = publishModeFromVerdict(safety?.verdict);
-  if (!operator) return section("publishing", "Publishing", "Whether fixes become real pull requests.", `<p class="set-quiet">Only operators can see the publishing mode.</p>`);
+// /v1/me carries the deployment's publish mode for every role; the go/no-go verdict (operators only) is the fallback.
+export const publishModeFromMe = (me) => (me?.publish_mode === "live" || me?.publish_mode === "dry_run" ? me.publish_mode : null);
+
+function publishingCard({ safety, operator, me }) {
+  const mode = publishModeFromMe(me) || (operator ? publishModeFromVerdict(safety?.verdict) : null);
+  if (!mode && !operator) return section("publishing", "Publishing", "Whether fixes become real pull requests.", `<p class="set-quiet">Only operators can see the publishing mode.</p>`);
   if (!mode) return section("publishing", "Publishing", "Whether fixes become real pull requests.", `<p class="set-quiet">${safety?.status === "error" ? "The publishing mode is unavailable right now." : "Checking the publishing mode…"}</p>`);
   const live = mode === "live";
   return section("publishing", "Publishing", "Whether fixes become real pull requests.", `<div class="set-mode ${live ? "live" : "dry"}"><strong>${live ? "Live: allowlisted fixes open draft pull requests" : "Dry run: nothing is posted to GitHub"}</strong><p>${live ? "Only the failure classes on the allowlist publish. Raphael never merges." : "Raphael investigates and validates fixes, then keeps them in the run for you to copy. No branch, pull request or comment is created."}</p></div>${live ? "" : `<details class="set-how"><summary>How to turn publishing on</summary><ol><li>This is a setting on your Raphael core, not a switch in this console.</li><li>Set RAPHAEL_PARTNER_MODE=allowlist, RAPHAEL_PUBLISH_MODE=live and RAPHAEL_LIVE_PUBLISH_FAILURE_CLASSES to the classes you trust, plus a GitHub token.</li><li>Redeploy the core. This page then shows Live, and Retry on a run opens its draft pull request.</li></ol></details>`}`);

@@ -48,6 +48,13 @@ def failure_class_from_run(run: dict[str, Any]) -> str | None:
     return str(value) if value else None
 
 
+def deployment_publish_mode() -> PublishMode:
+    """What this deployment can do at all: ``live`` only when partner allowlist, live mode and a class allowlist are set."""
+    if partner_mode() == "allowlist" and publish_mode() == "live" and live_publish_failure_classes():
+        return "live"
+    return "dry_run"
+
+
 def effective_publish_mode(run: dict[str, Any]) -> PublishMode:
     """Resolve dry_run vs live after partner mode + failure-class allowlist."""
     partner = partner_mode()
@@ -85,6 +92,36 @@ def github_token() -> str | None:
     except Exception:  # noqa: BLE001 — fail closed
         return None
     return None
+
+
+class InstallationRequired(RuntimeError):
+    """A known tenant has no GitHub App installation to publish with."""
+
+
+def github_token_for_run(run: dict[str, Any]) -> str | None:
+    """Token for publishing ``run``: PAT, else the run's own tenant installation.
+
+    A tenant known to the identity store but without an installation fails closed
+    (``InstallationRequired``). Only a tenant the store does not know (the legacy
+    single-tenant setup) falls back to ``RAPHAEL_GITHUB_INSTALLATION_ID``.
+    """
+    pat = os.environ.get("RAPHAEL_GITHUB_TOKEN") or os.environ.get("GITHUB_TOKEN") or None
+    if pat:
+        return pat
+    from raphael_agent.publish.github_app import app_key_configured, fetch_installation_token
+
+    tenant_id = run.get("tenant_id")
+    if tenant_id and app_key_configured():
+        from raphael_agent.identity import open_identity_store
+
+        known, installation = open_identity_store().tenant_installation(str(tenant_id))
+        if known:
+            if not installation:
+                raise InstallationRequired(
+                    f"tenant {tenant_id} has no GitHub App installation; install the Raphael app to publish"
+                )
+            return fetch_installation_token(installation=installation)
+    return github_token()
 
 
 def github_api_base() -> str:
