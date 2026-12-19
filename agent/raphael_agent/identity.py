@@ -370,6 +370,19 @@ class IdentityStore:
             return None
         return {"tenant_id": selected["tenant_id"], "role": selected["role"], "repositories": repos}
 
+    def tenant_installation(self, tenant_id: str) -> tuple[bool, int | None]:
+        """(known, installation_id) for an active tenant; (False, None) when the tenant is unknown or disabled."""
+        conn = self._connect(create=False)
+        if conn is None:
+            return False, None
+        try:
+            row = conn.execute(
+                "SELECT installation_id FROM tenants WHERE tenant_id = ? AND status = 'active'", (tenant_id,)
+            ).fetchone()
+        finally:
+            conn.close()
+        return (False, None) if row is None else (True, row["installation_id"])
+
     def tenant_status(self, tenant_id: str) -> str | None:
         conn = self._connect(create=False)
         if conn is None:

@@ -26,12 +26,18 @@ def _unb64(value: str) -> bytes:
 
 
 class FakeGitHub:
-    def __init__(self, public_key, app_id: str, installation_id: str, repo: str):
+    def __init__(self, public_key, app_id: str, installation_id: str, repo: str, extra_installations: dict[str, str] | None = None):
         self.public_key, self.app_id, self.installation_id, self.repo = public_key, app_id, installation_id, repo
+        # installation id -> (issued token, the one repo that installation can reach). The first keeps the
+        # historical single-installation token; each extra installation gets its own token and repo.
+        self.installations = {str(installation_id): (INSTALLATION_TOKEN, repo)}
+        for extra_id, extra_repo in (extra_installations or {}).items():
+            self.installations[str(extra_id)] = (f"{INSTALLATION_TOKEN}_{extra_id}", extra_repo)
         self.requests: list[dict] = []
         self.refs = {"main": BASE_SHA}
         self.files: dict[tuple[str, str], str] = {}
         self.pulls: list[dict] = []
+        self.writes: list[tuple[str, str, str]] = []  # (repo, path, branch) of every committed file
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -88,14 +94,15 @@ class FakeGitHub:
 
     def route(self, method, path, query, body, auth):
         token = auth.removeprefix("Bearer ").strip()
-        exchange = f"/app/installations/{self.installation_id}/access_tokens"
-        if path == exchange and method == "POST":
-            if not self._jwt_valid(token):
-                return 401, {"message": "A JSON web token could not be decoded"}
-            return 201, {"token": INSTALLATION_TOKEN, "expires_at": "2099-01-01T00:00:00Z"}
-        if token != INSTALLATION_TOKEN:
+        for installation_id, (issued, _) in self.installations.items():
+            if path == f"/app/installations/{installation_id}/access_tokens" and method == "POST":
+                if not self._jwt_valid(token):
+                    return 401, {"message": "A JSON web token could not be decoded"}
+                return 201, {"token": issued, "expires_at": "2099-01-01T00:00:00Z"}
+        repo = next((r for issued, r in self.installations.values() if issued == token), None)
+        if repo is None:
             return 401, {"message": "Bad credentials"}
-        prefix = f"/repos/{self.repo}"
+        prefix = f"/repos/{repo}"
         if not path.startswith(prefix + "/"):
             return 404, {"message": "Not Found"}
         rest = path[len(prefix):]
@@ -113,13 +120,14 @@ class FakeGitHub:
                 return (404, {"message": "Not Found"}) if (file_path, branch) not in self.files else (200, {"sha": "f" * 40})
             if method == "PUT":
                 self.files[(file_path, branch)] = base64.b64decode(body["content"]).decode()
+                self.writes.append((repo, file_path, branch))
                 return 201, {"content": {"path": file_path}, "commit": {"sha": "c" * 40}}
         if rest == "/pulls" and method == "GET":
-            return 200, [p for p in self.pulls if p["head"]["ref"] == (query.get("head") or [""])[0].split(":", 1)[-1]]
+            return 200, [p for p in self.pulls if p["repo"] == repo and p["head"]["ref"] == (query.get("head") or [""])[0].split(":", 1)[-1]]
         if rest == "/pulls" and method == "POST":
-            pull = {"number": len(self.pulls) + 1, "draft": body.get("draft"), "title": body["title"], "body": body["body"],
+            pull = {"repo": repo, "number": len(self.pulls) + 1, "draft": body.get("draft"), "title": body["title"], "body": body["body"],
                     "head": {"ref": body["head"]}, "base": {"ref": body["base"]},
-                    "html_url": f"https://github.com/{self.repo}/pull/{len(self.pulls) + 1}"}
+                    "html_url": f"https://github.com/{repo}/pull/{len(self.pulls) + 1}"}
             self.pulls.append(pull)
             return 201, pull
         if method == "POST" and (rest.endswith("/labels") or rest.endswith("/requested_reviewers")):
