@@ -19,9 +19,9 @@ You end up with:
 
 These are properties of the code as it stands, found while proving the pipeline. None blocks a first deploy; all affect use.
 
-1. **One installation can publish.** Publishing mints its token from a single `RAPHAEL_GITHUB_INSTALLATION_ID`. Webhooks and sign-in work for any installation, but draft PRs only open for the installation you put in that variable. Fine for your own account; not multi-tenant yet.
+1. **~~One installation can publish.~~ Fixed.** Publishing mints its token from the run's own tenant installation (recorded when the App is installed). `RAPHAEL_GITHUB_INSTALLATION_ID` is only a fallback for a legacy single-tenant setup where the tenant is unknown to the identity store; a tenant that is known but has no installation fails closed with `installation_required`.
 2. **Connector polling vs Vercel Hobby quotas.** Ignis polls core every 1000 ms by default, about 2.6 million requests a month per connector, which is over Hobby's function-invocation allowance (check the current numbers on Vercel's pricing page; it was 1 million). Set `RAPHAEL_CONNECTOR_POLL_INTERVAL_MS=10000` on the connector (about 260 000 a month; jobs start up to 10 s later). Measured locally: an idle poll costs about 5 ms of CPU.
-3. **Two run rows per incident.** A webhook creates run `ghw-…` (stays `pending`) and the dispatch job creates run `<uuid>` that carries the real outcome and PR link. The console list shows both.
+3. **~~Two run rows per incident.~~ Fixed.** A webhook still creates the ingest record `ghw-…` (it holds dedupe and cooldown state), but once the dispatch job takes the incident the record is closed (`cancelled`, `superseded_by` the job run) and hidden from `GET /v1/runs` and the metrics. The console shows one run per incident, the `<uuid>` job run, which carries `incident_run_id` back to the record.
 4. **Hobby function limit is 60 s** (`vercel.json`). Publishing runs inside the connector's final result request and takes about a second against a fast GitHub; a very slow GitHub could hit the limit and the run would fail closed, not hang.
 5. **Supabase free projects pause after 7 idle days.** The daily cron (step 3) prevents it. If the project is paused now, restore it first.
 6. **Live publishing is off by default** (`RAPHAEL_PARTNER_MODE=dry_run`). Turn it on only after the smoke test.
@@ -108,11 +108,17 @@ Enter every secret yourself in **Settings → Environment Variables**. Values an
 | `RAPHAEL_GITHUB_WEBHOOK_SECRET` | generated in step 0 |
 | `RAPHAEL_GITHUB_APP_ID`, `RAPHAEL_GITHUB_APP_PRIVATE_KEY`, `RAPHAEL_GITHUB_APP_CLIENT_ID`, `RAPHAEL_GITHUB_APP_CLIENT_SECRET` | from the GitHub App (step 4) |
 | `RAPHAEL_GITHUB_OAUTH_REDIRECT_URI` | `CONSOLE/auth/callback` |
-| `RAPHAEL_GITHUB_INSTALLATION_ID` | after the app is installed (step 5) |
+| `RAPHAEL_GITHUB_INSTALLATION_ID` | leave unset. Each tenant publishes with its own installation; this is only the legacy single-tenant fallback |
 
 Do **not** set `RAPHAEL_ALLOW_INSECURE_LOCAL`, `RAPHAEL_INTERFACE_TOKEN(S)`, `RAPHAEL_DISPATCH_TOKENS`, `RAPHAEL_LLM_*` or any `GITHUB_TOKEN`; the model key lives in the user's Ignis. Leave `RAPHAEL_PARTNER_MODE` / `RAPHAEL_PUBLISH_MODE` unset (dry run).
 
-**console**: `RAPHAEL_CORE_URL` = `CORE` (no trailing slash), and `VITE_RAPHAEL_GITHUB_APP_SLUG` = the App's slug from `github.com/apps/<slug>` (without it the first-run setup page has no install button). Optionally `VITE_RAPHAEL_DISPATCH_URL` = `CORE`, a build-time variable so the setup page pre-fills the Raphael URL in Ignis's `helm install` command; without it the person types the URL there. Nothing else.
+**console**: nothing else.
+
+| Variable | Value | Without it |
+| --- | --- | --- |
+| `RAPHAEL_CORE_URL` | `CORE` (no trailing slash) | sign-in and every API call fail (`/?login=unavailable`) |
+| `VITE_RAPHAEL_GITHUB_APP_SLUG` | the App's slug from `github.com/apps/<slug>` | the first-run setup page has no "Install on GitHub" button |
+| `VITE_RAPHAEL_DISPATCH_URL` | `CORE`: the public URL Ignis polls. It is a **build-time** variable, so redeploy the console after setting it | nothing breaks, but the setup page's `helm upgrade --install` command shows `raphael.url=<raphael-url>` and each person must type your core URL into a field before the command is correct. A wrong value here gives every new user a command that points Ignis at the wrong place. The console cannot infer it, because it reaches core through its own `/api/core` proxy, not at the address Ignis needs |
 
 **Cron.** `vercel.json` schedules `GET /v1/internal/keepalive` daily at 09:17 UTC. Vercel sends `Authorization: Bearer $CRON_SECRET` itself because the variable is named `CRON_SECRET`. Crons run on production deployments only.
 
@@ -143,7 +149,7 @@ Then on the app's page: note **App ID**; **Client ID**; **Generate a new client 
 2. Deploy **console**.
 3. GitHub: app → **Install App** → choose your account → **Only select repositories**.
 4. App → **Advanced → Recent Deliveries**: the `installation` delivery must show **202**. Anything else: step "If something is wrong" below.
-5. Copy the installation id from the URL `github.com/settings/installations/<id>` into core's `RAPHAEL_GITHUB_INSTALLATION_ID`, then **redeploy core**.
+5. Nothing to copy: core records the installation id from the `installation` delivery (step 4) and publishes through it. Check the console's onboarding "Choose repositories" step lists your repositories.
 6. Open `CONSOLE`, **Sign in with GitHub**; you land on `/console/`. Your tenant id is `gh-<your GitHub account id>`.
 7. Create a **connector token**. The console at this commit has no connector screen (it is in the open console work), so use the API with your session: browser dev tools → Application → Cookies → copy the value of `raphael_session`, then:
 
@@ -202,6 +208,7 @@ Then, in order:
 | `/?login=unavailable` | console `RAPHAEL_CORE_URL` unset or wrong |
 | Console says "Couldn’t load your runs" | console built without `VITE_RAPHAEL_API_URL`, or `RAPHAEL_CORE_URL` is wrong/unreachable; redeploy without overriding the build command |
 | Console shows `run-kgroot-7f31` | `VITE_RAPHAEL_DEMO=1` was set in the build environment; remove it and redeploy |
+| Run finishes but publishing says `installation_required` | the tenant has no GitHub App installation on record (App uninstalled, or the `installation` webhook was never delivered). Reinstall the App on the account |
 | `keepalive` returns 503 | `CRON_SECRET` unset on core |
 | `/health` returns 503 listing problems | a production secret is missing, usually `RAPHAEL_WEBHOOK_TOKEN_SECRET` or `RAPHAEL_GITHUB_WEBHOOK_SECRET` |
 | Jobs never leave `pending` | connector token revoked, wrong tenant id, or `RAPHAEL_DISPATCH_BRIDGE_ENABLED` not `1` |
