@@ -255,7 +255,7 @@ class IdentityStore:
             if user is None:
                 return None
             tenants = conn.execute(
-                """SELECT a.tenant_id, a.role, t.github_login, t.account_type FROM session_access a
+                """SELECT a.tenant_id, a.role, t.github_login, t.account_type, t.installation_id FROM session_access a
                    JOIN tenants t ON t.tenant_id = a.tenant_id AND t.status = 'active'
                    WHERE a.token_sha256 = ? ORDER BY t.github_login""",
                 (token_hash(token),),

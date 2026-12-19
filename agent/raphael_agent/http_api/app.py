@@ -199,6 +199,7 @@ async def list_runs_http(request: Request) -> JSONResponse:
             _store(),
             owner=qp.get("owner") or None,
             repo=qp.get("repo") or None,
+            q=qp.get("q") or None,
             status=qp.get("status") or None,
             issue_number=_opt_int("issue_number"),
             pull_request_number=_opt_int("pull_request_number"),
@@ -378,7 +379,27 @@ async def me_http(request: Request) -> JSONResponse:
     info = open_identity_store().session_info(token) if token else None
     if info is None:
         return error_envelope("unauthorized", "invalid or expired session", status=401)
-    return JSONResponse(info, headers={"Cache-Control": "no-store"})
+    from raphael_agent.publish.config import deployment_publish_mode
+
+    # publish_mode is deployment-wide (what Raphael can do here), the same for every role.
+    return JSONResponse({**info, "publish_mode": deployment_publish_mode()}, headers={"Cache-Control": "no-store"})
+
+
+async def installation_repositories_http(request: Request) -> JSONResponse:
+    """Repositories the current tenant selected on its GitHub App installation (read-only, any role)."""
+    tenant, denied = _connector_tenant(request, None)
+    if denied is not None:
+        return denied
+    store = open_identity_store()
+    _, installation = store.tenant_installation(tenant)
+    return JSONResponse(
+        {
+            "installation_id": installation,
+            "repositories": [{"full_name": name} for name in store.tenant_repositories(tenant)],
+            "source": "stored",
+        },
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 MAX_ACTIVE_CONNECTORS = 10
@@ -999,6 +1020,16 @@ async def get_run(request: Request) -> JSONResponse:
     return JSONResponse(run)
 
 
+async def run_feedback_http(request: Request) -> JSONResponse:
+    denied = check_interface_auth(request)
+    if denied is not None:
+        return denied
+    run = _store().get_run(request.path_params["run_id"])
+    if not scoped_run(request, run):
+        return error_envelope("not_found", "run not found", status=404)
+    return JSONResponse({"run_id": run["run_id"], "feedback": run.get("feedback_history") or []})
+
+
 def create_app() -> Starlette:
     return Starlette(
         routes=[
@@ -1014,11 +1045,13 @@ def create_app() -> Starlette:
             Route("/v1/runs", list_runs_http, methods=["GET"]),
             Route("/v1/runs", create_run_http, methods=["POST"]),
             Route("/v1/runs/{run_id}/actions", run_action_http, methods=["POST"]),
+            Route("/v1/runs/{run_id}/feedback", run_feedback_http, methods=["GET"]),
             Route("/v1/runs/{run_id}", get_run, methods=["GET"]),
             Route("/v1/auth/github/start", github_login_start, methods=["GET"]),
             Route("/v1/auth/github/callback", github_login_callback, methods=["POST"]),
             Route("/v1/auth/logout", logout_http, methods=["POST"]),
             Route("/v1/me", me_http, methods=["GET"]),
+            Route("/v1/installation/repositories", installation_repositories_http, methods=["GET"]),
             Route("/v1/connectors", list_connectors_http, methods=["GET"]),
             Route("/v1/connectors", create_connector_http, methods=["POST"]),
             Route("/v1/connectors/{connector_id}", revoke_connector_http, methods=["DELETE"]),

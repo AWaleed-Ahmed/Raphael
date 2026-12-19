@@ -48,6 +48,13 @@ def failure_class_from_run(run: dict[str, Any]) -> str | None:
     return str(value) if value else None
 
 
+def deployment_publish_mode() -> PublishMode:
+    """What this deployment can do at all: ``live`` only when partner allowlist, live mode and a class allowlist are set."""
+    if partner_mode() == "allowlist" and publish_mode() == "live" and live_publish_failure_classes():
+        return "live"
+    return "dry_run"
+
+
 def effective_publish_mode(run: dict[str, Any]) -> PublishMode:
     """Resolve dry_run vs live after partner mode + failure-class allowlist."""
     partner = partner_mode()

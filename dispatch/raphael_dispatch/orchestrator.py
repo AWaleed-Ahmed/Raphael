@@ -257,6 +257,7 @@ class Orchestrator:
         tenant_id: str | None = None,
         initial_evidence: list[dict[str, Any]] | None = None,
         ownership: dict[str, str] | None = None,
+        link: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         get_schemas().validate_envelope(job_envelope)
         if job_envelope.get("kind") != "job":
@@ -287,6 +288,9 @@ class Orchestrator:
             state["tenant_id"] = tenant_id
         if ownership:
             state.update(ownership)
+        if link:
+            # Ties this run to the ingest record that spawned it (same incident, one visible run).
+            state.update({k: v for k, v in link.items() if k in {"failure_fingerprint", "incident_run_id"}})
         self.jobs[job_id] = state
         action = self._issue_action(state, "create_sandbox", self._create_args(state))
         self._save(state)

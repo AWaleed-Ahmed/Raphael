@@ -56,6 +56,8 @@ def summarize_store(
     for run in store.iter_runs():
         if run_filter is not None and not run_filter(run):
             continue
+        if run.get("superseded_by"):
+            continue
         runs_total += 1
         models.observe(run)
         status_counts[str(run.get("status") or "unknown")] += 1

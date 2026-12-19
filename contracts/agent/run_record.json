@@ -134,6 +134,31 @@
       "description": "Preset or derived Route B fix constraints",
       "$ref": "fix_rules.json"
     },
+    "feedback_history": {
+      "type": "array",
+      "description": "Human feedback recorded on this run via verb=feedback (or escalate notes), oldest first",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["outcome", "recorded_at"],
+        "properties": {
+          "event_id": { "type": "string" },
+          "outcome": { "type": "string" },
+          "notes": { "type": "string" },
+          "actor": { "type": "string" },
+          "source": { "type": "string" },
+          "recorded_at": { "type": "string" }
+        }
+      }
+    },
+    "superseded_by": {
+      "type": "string",
+      "description": "Set on an ingest record handed to a dispatch job run; the job run is the incident's one visible run"
+    },
+    "incident_run_id": {
+      "type": "string",
+      "description": "On a dispatch job run: the ingest record that spawned it"
+    },
     "failure_fingerprint": {
       "type": "string",
       "description": "FR-003 Layer 2 canonical incident fingerprint"

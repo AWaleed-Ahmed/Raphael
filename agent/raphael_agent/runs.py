@@ -152,6 +152,40 @@ def _failure_class(run: dict[str, Any]) -> str | None:
     return str(value) if value else None
 
 
+def _repo_matches(wanted: str, owner: str, name: str) -> bool:
+    """``repo`` is a bare name, or ``owner/name`` (case-insensitive)."""
+    if "/" in wanted:
+        return wanted.lower() == f"{owner}/{name}".lower()
+    return wanted == name
+
+
+def _search_text(run: dict[str, Any]) -> str:
+    """Lower-cased fields a free-text ``q`` matches: ids, repo, status, failure class, PR and terminal reason."""
+    owner, name = _repo_owner_name(run)
+    parts = [run.get("run_id"), f"{owner}/{name}", run.get("status"), _failure_class(run), run.get("terminal_reason"),
+             run.get("pull_request_url"), run.get("commit_sha"), (run.get("trigger") or {}).get("kind")]
+    return " ".join(str(part) for part in parts if part).lower()
+
+
+MAX_FEEDBACK_HISTORY = 50
+
+
+def record_feedback_history(
+    run: dict[str, Any], *, event_id: str | None, outcome: str, notes: str | None, actor: str | None, source: str = "http"
+) -> None:
+    """Append one entry to the run's own feedback history (newest last, bounded)."""
+    history = list(run.get("feedback_history") or [])
+    entry = {"event_id": event_id, "outcome": outcome, "notes": notes, "actor": actor, "source": source,
+             "recorded_at": utc_now()}
+    history.append({k: v for k, v in entry.items() if v is not None})
+    run["feedback_history"] = history[-MAX_FEEDBACK_HISTORY:]
+
+
+def is_superseded(run: dict[str, Any]) -> bool:
+    """An ingest record handed to a dispatch job run: the job run is the incident's one visible run."""
+    return bool(run.get("superseded_by"))
+
+
 def _summary_row(run: dict[str, Any]) -> dict[str, Any]:
     owner, name = _repo_owner_name(run)
     trigger = run.get("trigger") or {}
@@ -189,19 +223,26 @@ def list_runs(
     limit: int = 20,
     cursor: str | None = None,
     run_filter: Callable[[dict[str, Any]], bool] | None = None,
+    q: str | None = None,
+    include_superseded: bool = False,
 ) -> dict[str, Any]:
     if limit < 1 or limit > 100:
         raise RunApiError("invalid_request", "limit must be between 1 and 100")
     rows = list(store.iter_runs())
     rows.sort(key=lambda r: r.get("updated_at") or r.get("created_at") or "", reverse=True)
+    needle = (q or "").strip().lower()
     filtered: list[dict[str, Any]] = []
     for run in rows:
         if run_filter is not None and not run_filter(run):
             continue
+        if not include_superseded and is_superseded(run):
+            continue
         run_owner, run_name = _repo_owner_name(run)
         if owner and run_owner != owner:
             continue
-        if repo and run_name != repo:
+        if repo and not _repo_matches(repo, run_owner, run_name):
+            continue
+        if needle and needle not in _search_text(run):
             continue
         if status and run.get("status") != status:
             continue
@@ -485,6 +526,9 @@ def apply_run_action(
         )
         recorded = default_feedback_recorder().record(event)
         feedback_event_id = recorded["event_id"]
+        record_feedback_history(
+            run, event_id=feedback_event_id, outcome=str(body["outcome"]), notes=notes, actor=actor
+        )
         run["audit_events"] = append_audit(
             run, "interface", "feedback", str(body["outcome"])
         )
@@ -515,6 +559,9 @@ def apply_run_action(
             )
             recorded = default_feedback_recorder().record(event)
             feedback_event_id = recorded["event_id"]
+            record_feedback_history(
+                run, event_id=feedback_event_id, outcome="other", notes=notes, actor=actor
+            )
         run["updated_at"] = utc_now()
         store.save_run(run)
         if status in IN_FLIGHT:

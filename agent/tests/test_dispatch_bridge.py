@@ -132,12 +132,16 @@ class TestSubmitToDispatch:
         assert "dispatch_job_id" in result
         assert run["dispatch_job_id"] == result["dispatch_job_id"]
         assert run["narrowed_location_source"] == "default"
+        # The ingest record is closed and linked: the job run is the incident's one visible run.
+        assert run["superseded_by"] == result["dispatch_job_id"]
+        assert run["status"] == "cancelled"
 
         # Verify job is in the orchestrator's tenant queue
         orch = bridge_mod._orchestrator_instance
         jobs = orch.tenant_jobs("test-tenant")
         assert len(jobs) == 1
         assert jobs[0]["run_id"] == result["dispatch_job_id"]
+        assert jobs[0]["incident_run_id"] == seed["run_id"]
         bridged_evidence = next(item for item in jobs[0]["evidence"] if item["evidence_id"] == "webhook-log")
         assert bridged_evidence["redacted"] is True
         assert "BRIDGESECRET123" not in bridged_evidence["summary"]
