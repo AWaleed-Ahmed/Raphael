@@ -16,7 +16,7 @@ export const STEPS = [
 
 // Status per step: done | active | todo. `known` is false while the connector list is still
 // loading or failed, so the console never shows a wizard to someone who is already set up.
-export function deriveSetup({ me, tenantId, connectors = { status: "idle", items: [] } } = {}) {
+export function deriveSetup({ me, tenantId, connectors = { status: "idle", items: [] }, repositories = { status: "idle", items: [] } } = {}) {
   const tenants = me?.tenants || [];
   const tenant = tenants.find((item) => item.tenant_id === tenantId) || tenants[0] || null;
   const hasTenant = Boolean(tenant);
@@ -29,7 +29,7 @@ export function deriveSetup({ me, tenantId, connectors = { status: "idle", items
   const created = hasTenant && ready && (live.length > 0 || polled);
   const status = {
     install: hasTenant ? "done" : "active",
-    // GitHub's install page owns repository selection, and /v1/me does not list them.
+    // GitHub's install page owns repository selection; GET /v1/installation/repositories lists what was chosen.
     repos: hasTenant ? "done" : "todo",
     connect: created ? "done" : hasTenant ? "active" : "todo",
     wait: polled ? "done" : created ? "active" : "todo",
@@ -39,6 +39,7 @@ export function deriveSetup({ me, tenantId, connectors = { status: "idle", items
   return {
     steps,
     tenant,
+    repositories,
     hasTenant,
     known,
     checking: hasTenant && !ready && connectors.status !== "error",
@@ -55,9 +56,12 @@ export function deriveSetup({ me, tenantId, connectors = { status: "idle", items
   };
 }
 
-// Where the user changes which repositories the App can see. /v1/me carries no installation
-// id, so this is the account-level list on GitHub, one click from the right installation.
+// Where the user changes which repositories the App can see: the installation's own page when
+// /v1/me gives its id, else the account-level list on GitHub.
 export function installationSettingsUrl(tenant) {
+  const id = Number.isInteger(tenant?.installation_id) ? tenant.installation_id : null;
+  if (id && tenant.account_type === "Organization" && tenant.github_login) return `https://github.com/organizations/${encodeURIComponent(tenant.github_login)}/settings/installations/${id}`;
+  if (id) return `https://github.com/settings/installations/${id}`;
   if (!tenant?.github_login) return "https://github.com/settings/installations";
   return tenant.account_type === "Organization"
     ? `https://github.com/organizations/${encodeURIComponent(tenant.github_login)}/settings/installations`
@@ -68,11 +72,15 @@ export const installUrl = (slug) => (slug ? `https://github.com/apps/${encodeURI
 
 const quote = (value) => (/^[\w.:/@+=-]+$/.test(value) ? value : `'${String(value).replace(/'/g, `'\\''`)}'`);
 
-// The exact install from the Ignis chart README, with this workspace's values filled in.
-// Missing values stay as <placeholders> so the command is never silently wrong.
-export function helmCommand({ url = "", tenantId = "", token = "" } = {}) {
+// The published chart, and the path inside a checkout of the Ignis repo for people who build it themselves.
+export const HELM_CHART = "oci://ghcr.io/awaleed-ahmed/charts/ignis";
+export const LOCAL_HELM_CHART = "./deploy/helm/ignis";
+
+// The Ignis install with this workspace's values filled in. Missing values stay as <placeholders>
+// so the command is never silently wrong. `local` swaps the published chart for the checkout path.
+export function helmCommand({ url = "", tenantId = "", token = "", local = false } = {}) {
   const set = (key, value, hole) => `--set ${key}=${value ? quote(value) : `<${hole}>`}`;
-  return ["helm upgrade --install ignis ./deploy/helm/ignis", "--namespace ignis --create-namespace", set("raphael.url", url, "raphael-url"), set("raphael.tenantId", tenantId, "tenant-id"), set("raphael.token", token, "connector-token")].join(" \\\n  ");
+  return [`helm upgrade --install ignis ${local ? LOCAL_HELM_CHART : HELM_CHART}`, "--namespace ignis --create-namespace", set("raphael.url", url, "raphael-url"), set("raphael.tenantId", tenantId, "tenant-id"), set("raphael.token", token, "connector-token")].join(" \\\n  ");
 }
 
 // --- Markup ------------------------------------------------------------------------
@@ -87,9 +95,17 @@ function installBody(model, ctx) {
   return `<p>Install it on your account or an organization you administer. Organization admins get the operator role; other members can view runs.</p><div class="ob-actions">${action}</div><p class="ob-note">Come back to this tab when you’re done. Raphael checks again on its own.</p>`;
 }
 
+function repoList(repositories) {
+  if (repositories.status === "error") return `<p class="ob-note" role="alert">The repository list couldn’t be loaded. GitHub still has the full list.</p>`;
+  if (repositories.status !== "ready") return `<p class="ob-note">Loading the repositories you selected…</p>`;
+  const items = repositories.items || [];
+  if (!items.length) return `<p class="ob-note">No repositories are selected yet. Pick some on GitHub and Raphael sees them here.</p>`;
+  return `<ul class="ob-repos" aria-label="Selected repositories">${items.map((item) => `<li><code>${esc(item.full_name)}</code></li>`).join("")}</ul>`;
+}
+
 function reposBody(model) {
   if (!model.hasTenant) return "";
-  return `<p>You picked repositories on GitHub’s install page. Raphael investigates failed deploys only in those.</p><div class="ob-actions">${link(installationSettingsUrl(model.tenant), "Change repositories", "")}</div>`;
+  return `<p>You picked repositories on GitHub’s install page. Raphael investigates failed deploys only in those.</p>${repoList(model.repositories)}<div class="ob-actions">${link(installationSettingsUrl(model.tenant), "Change repositories on GitHub", "")}</div>`;
 }
 
 function connectBody(model, ctx) {
@@ -98,8 +114,8 @@ function connectBody(model, ctx) {
   if (model.connectorsFailed) return `<p class="ob-note" role="alert">Connectors couldn’t be loaded.</p><div class="ob-actions"><button type="button" class="outline-button small" data-setup-reload>Try again</button></div>`;
   const command = `<pre class="ob-command" tabindex="0"><code>${esc(helmCommand({ url: ctx.dispatchUrl, tenantId: model.tenant.tenant_id }))}</code></pre>`;
   const field = `<label class="ob-field">Raphael URL<input data-setup-url value="${esc(ctx.dispatchUrl)}" placeholder="https://your-raphael-core.example.com" spellcheck="false" autocomplete="off"></label>`;
-  const keep = `<p class="ob-note">The model key stays in your cluster. You set it on Ignis, never in Raphael.</p>`;
-  if (model.liveCount) return `<p>A connector token exists. Install Ignis in your cluster with it, from a checkout of <a href="${IGNIS_REPO}" target="_blank" rel="noreferrer">the Ignis repo</a>:</p>${command}${keep}`;
+  const keep = `<p class="ob-note">The model key stays in your cluster. You set it on Ignis, never in Raphael.</p><p class="ob-note">Building Ignis yourself? Run the same command from a checkout of the Ignis repo, with <code>${esc(LOCAL_HELM_CHART)}</code> in place of the chart address.</p>`;
+  if (model.liveCount) return `<p>A connector token exists. Install <a href="${IGNIS_REPO}" target="_blank" rel="noreferrer">Ignis</a> in your cluster with it:</p>${command}${keep}`;
   if (!model.canOperate) return `<p>Connecting Ignis needs the operator role on <strong>${esc(model.tenant.github_login)}</strong>. Ask an operator of that workspace to connect it. You’ll see it here once they do.</p>`;
   return `<p>Create a token for your Ignis connector. It is shown once, with the install command filled in.</p>${field}<div class="ob-actions"><button type="button" class="primary-button small" data-setup-create>${IGNIS} Create connector token</button></div>${command}${keep}`;
 }
@@ -111,7 +127,7 @@ function waitBody(model) {
 
 const SUMMARY = {
   install: (m) => (m.hasTenant ? `Installed on ${esc(m.tenant.github_login)}` : "Raphael needs the GitHub App to see your deploys."),
-  repos: (m) => (m.hasTenant ? "Chosen on GitHub" : "You choose them on GitHub’s install page."),
+  repos: (m) => (m.hasTenant ? (m.repositories?.status === "ready" ? `${m.repositories.items.length} selected on GitHub` : "Chosen on GitHub") : "You choose them on GitHub’s install page."),
   connect: (m) => (m.steps[2].status === "done" ? "Connector token created" : "Runs fixes in your own cluster."),
   wait: (m, ctx) => (m.polled ? `Connected${m.lastSeen && ctx.ago ? `, last seen ${ctx.ago(m.lastSeen)}` : ""}` : "Raphael confirms Ignis can reach it."),
 };

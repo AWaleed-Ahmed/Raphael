@@ -345,8 +345,11 @@ function initials(repo) {
 function recentRuns() { return state.recent ? state.recent.runs : state.runs; }
 const recentCursor = () => (state.recent ? state.recent.cursor : state.runsCursor);
 
+// The filters the server applies. Live consoles send the search box as `q`; demo mode has no server and searches its rows.
+const serverFilters = () => ({ ...state.runFilters, q: state.demoMode ? "" : state.query });
+
 function filteredRuns() {
-  return searchRuns(recentRuns(), state.query).filter((run) => {
+  return searchRuns(recentRuns(), state.demoMode ? state.query : "").filter((run) => {
     const matchesFilter = state.filter === "all" || (state.filter === "active" ? ["running", "pending"].includes(run.status) : state.filter === "attention" ? ["failed_closed", "escalated"].includes(run.status) : run.status.startsWith("success"));
     return matchesFilter;
   });
@@ -517,7 +520,7 @@ function recentCard(limit) {
     : `<div class="empty-state"><div>${icon("search")}</div><strong>${filtered || searching ? "No matching runs" : "No runs yet"}</strong><span>${filtered || searching ? "Try a different search or filter." : "Runs appear here once a deploy fails."}</span></div>`;
   const more = cursor && !recent.loading && !recent.error ? `<button type="button" class="outline-button small" data-action="load-more" ${recent.loadingMore ? "disabled" : ""}>${recent.loadingMore ? "Loading…" : "Load more runs"}</button>` : "";
   const clear = filtered ? `<button type="button" class="link-button" data-action="clear-run-filters">Clear filters</button>` : "";
-  return `<section class="runs-card"><div class="runs-toolbar"><div class="run-filters"><label class="filter-field">Repository<input id="run-repo" placeholder="owner/name or name" value="${esc(state.runFilters.repo)}" autocomplete="off" spellcheck="false"/></label><label class="filter-field">Status<select id="run-status">${statuses}</select></label>${clear}</div><label class="search-box">${icon("search")}<input id="run-search" placeholder="Search loaded runs" aria-label="Search loaded runs" value="${esc(state.query)}"/></label></div><div class="run-list">${body}</div><div class="table-footer"><span>${footerNote({ shown: runs.length, total, filtered, hasMore: Boolean(cursor), searching })}</span>${more}</div></section>`;
+  return `<section class="runs-card"><div class="runs-toolbar"><div class="run-filters"><label class="filter-field">Repository<input id="run-repo" placeholder="owner/name or name" value="${esc(state.runFilters.repo)}" autocomplete="off" spellcheck="false"/></label><label class="filter-field">Status<select id="run-status">${statuses}</select></label>${clear}</div><label class="search-box">${icon("search")}<input id="run-search" placeholder="${state.demoMode ? "Search loaded runs" : "Search runs"}" aria-label="${state.demoMode ? "Search loaded runs" : "Search runs"}" value="${esc(state.query)}"/></label></div><div class="run-list">${body}</div><div class="table-footer"><span>${footerNote({ shown: runs.length, total, filtered: filtered || (searching && !state.demoMode), hasMore: Boolean(cursor), searching: searching && state.demoMode })}</span>${more}</div></section>`;
 }
 
 function safetyCard(records, limit) {
@@ -614,7 +617,7 @@ function render() {
   expireToast();
   if (view === "settings") { bindSettings(); ensureSettings(); }
   if (view === "integrations") { integrations.bind(document.querySelector(".main-content")); integrations.ensureLoaded(); }
-  if (setupShown()) bindSetup(document.querySelector(".main-content"));
+  if (setupShown()) { bindSetup(document.querySelector(".main-content")); if (setupLive()) ensureRepositories(); }
   if (view !== "integrations" && !DEMO && PROXIED && state.tenantId) integrations.ensureLoaded();
   offerSetup();
   mountChart();
@@ -710,7 +713,12 @@ function bindEvents() {
   document.querySelectorAll("[data-detail-reload]").forEach((el) => el.addEventListener("click", () => { const run = state.runs.find((item) => item.run_id === el.dataset.detailReload); detailCache.load(el.dataset.detailReload, run?.updated_at).then(render); render(); }));
   document.querySelectorAll("[data-filter]").forEach((el) => el.addEventListener("click", () => { state.filter = el.dataset.filter; render(); }));
   const search = document.querySelector("#run-search");
-  if (search) search.addEventListener("input", (event) => { state.query = event.target.value; render(); const input = document.querySelector("#run-search"); input?.focus(); input?.setSelectionRange(state.query.length, state.query.length); });
+  if (search) search.addEventListener("input", (event) => {
+    state.query = event.target.value; render();
+    const input = document.querySelector("#run-search"); input?.focus(); input?.setSelectionRange(state.query.length, state.query.length);
+    // Live consoles search on the server; wait for a pause in typing before asking.
+    if (!state.demoMode) { window.clearTimeout(searchTimer); searchTimer = window.setTimeout(() => applyRunFilters("#run-search"), 300); }
+  });
   document.querySelector("#run-repo")?.addEventListener("change", (event) => { state.runFilters.repo = event.target.value; applyRunFilters("#run-repo"); });
   document.querySelector("#run-status")?.addEventListener("change", (event) => { state.runFilters.status = event.target.value; applyRunFilters("#run-status"); });
   document.querySelectorAll("[data-action]").forEach((el) => el.addEventListener("click", () => handleAction(el.dataset.action, el.dataset.run)));
@@ -718,10 +726,11 @@ function bindEvents() {
 }
 
 let recentSeq = 0;
+let searchTimer = 0;
 
 // Fetch Recent runs from the server with the current filters, or the next page of them.
 async function loadRecent(append = false) {
-  const filters = state.runFilters;
+  const filters = serverFilters();
   if (state.demoMode) { state.recent = filtersActive(filters) ? { runs: state.runs.filter((run) => matchesFilters(run, filters)), cursor: null } : null; render(); return; }
   const base = state.recent || { runs: filtersActive(filters) ? [] : state.runs, cursor: state.runsCursor };
   if (append && !base.cursor) return;
@@ -744,7 +753,7 @@ function clearRecent() { recentSeq += 1; state.recent = null; }
 function resetRecent() { clearRecent(); state.runsCursor = null; }
 
 async function applyRunFilters(focusSelector) {
-  if (!filtersActive(state.runFilters)) { recentSeq += 1; state.recent = null; render(); }
+  if (!filtersActive(serverFilters())) { recentSeq += 1; state.recent = null; render(); }
   else await loadRecent(false);
   const field = document.querySelector(focusSelector);
   field?.focus({ preventScroll: true });
@@ -876,7 +885,7 @@ function operatorOnly() { return canOperate() ? "" : `disabled title="Needs the 
 function switchTenant(tenantId, from = "[data-tenant-select]") {
   if (!applyTenantSwitch({ state, cache: detailCache, storage: { setItem: (key, value) => localStorage.setItem(key, value) }, tenantId })) return;
   profileMenu.setUser(currentUser());
-  integrations.reset();
+  integrations.reset(); resetRepositories();
   resetRecent();
   state.settings = { safety: null, token: null, deleting: null };
   // Re-rendering replaces the select; keep keyboard focus on it across the reload.
@@ -901,7 +910,18 @@ function workspaceSwitcher() {
 // A build can set VITE_RAPHAEL_DISPATCH_URL; otherwise the person fills it in on the page.
 const setup = { dispatchUrl: String(import.meta.env.VITE_RAPHAEL_DISPATCH_URL || "").replace(/\/$/, ""), offered: false, timer: 0, checkedAt: 0 };
 
-const setupModel = () => deriveSetup({ me: state.me, tenantId: state.tenantId, connectors: integrations.state });
+// The repositories the workspace selected on its installation (GET /v1/installation/repositories), read-only.
+const repositories = { status: "idle", items: [], tenant: "" };
+async function ensureRepositories() {
+  if (!state.tenantId || (repositories.tenant === state.tenantId && repositories.status !== "idle")) return;
+  repositories.tenant = state.tenantId; repositories.status = "loading";
+  const mine = state.tenantId;
+  try { const payload = await request("/v1/installation/repositories"); if (mine !== state.tenantId) return; repositories.items = payload.repositories || []; repositories.status = "ready"; } catch { if (mine !== state.tenantId) return; repositories.items = []; repositories.status = "error"; }
+  if (setupShown()) render();
+}
+const resetRepositories = () => { repositories.status = "idle"; repositories.items = []; repositories.tenant = ""; };
+
+const setupModel = () => deriveSetup({ me: state.me, tenantId: state.tenantId, connectors: integrations.state, repositories });
 // Demo mode and direct-token builds have no sign-in or tenancy to walk through.
 const setupLive = () => !DEMO && PROXIED;
 const setupShown = () => setupLive() && (state.noInstallation || state.view === "setup");
@@ -950,7 +970,7 @@ async function refreshSetup() {
   if (state.noInstallation) {
     tenantReady = null;
     try { await ensureTenant(); } catch { /* still no installation: the wizard stays on step 1 */ }
-    if (state.tenantId) { integrations.reset(); loadRuns(false); }
+    if (state.tenantId) { integrations.reset(); resetRepositories(); loadRuns(false); }
     render();
     return;
   }
@@ -993,7 +1013,7 @@ async function loadRuns(showLoading = true, announce = true) {
   if (showLoading) { state.loading = true; render(); }
   if (DEMO) { state.loading = false; state.toast = { kind: "success", message: "Demo data refreshed" }; render(); return; }
   if (!API_BASE) { runsFailed(state, new Error("This console build has no core URL (VITE_RAPHAEL_API_URL).")); state.loading = false; render(); return; }
-  try { const payload = await request("/v1/runs?limit=100"); runsLoaded(state, payload.runs || []); state.runsCursor = payload.next_cursor || null; if (filtersActive(state.runFilters)) loadRecent(false); else state.recent = null; if (announce) state.toast = { kind: "success", message: "Runs refreshed" }; loadMetrics(); } catch (error) { if (state.noInstallation) { state.runs = []; state.loadError = ""; return; } runsFailed(state, error); state.toast = { kind: "error", message: "Couldn’t reach Raphael core" }; } finally { state.loading = false; render(); }
+  try { const payload = await request("/v1/runs?limit=100"); runsLoaded(state, payload.runs || []); state.runsCursor = payload.next_cursor || null; if (filtersActive(serverFilters())) loadRecent(false); else state.recent = null; if (announce) state.toast = { kind: "success", message: "Runs refreshed" }; loadMetrics(); } catch (error) { if (state.noInstallation) { state.runs = []; state.loadError = ""; return; } runsFailed(state, error); state.toast = { kind: "error", message: "Couldn’t reach Raphael core" }; } finally { state.loading = false; render(); }
 }
 
 async function apiAction(runId, verb, outcome, notes) {

@@ -52,6 +52,10 @@ test("run detail sections render contract fields and skip empty ones", async () 
 
   const diff = diffView("@@ -1 +1 @@\n-old\n+new");
   assert.ok(diff.includes('<span class="del">-old</span>') && diff.includes('<span class="add">+new</span>') && diff.includes('class="hunk"'));
+  const feedback = renderRunSections({ status: "success_draft_pr_ready", feedback_history: [{ outcome: "edited", notes: "moved the <port>", actor: "operator:gh-1", recorded_at: "2026-11-18T10:00:00Z" }, { outcome: "accepted", recorded_at: "2026-11-18T11:00:00Z" }] });
+  assert.ok(feedback.includes("Feedback") && feedback.includes("2 responses") && feedback.includes("Edited") && feedback.includes("Accepted"));
+  assert.ok(feedback.includes("moved the &lt;port&gt;") && !feedback.includes("<port>"));
+  assert.ok(!renderRunSections({ status: "success_draft_pr_ready" }).includes("Feedback"));
   assert.equal(renderRunSections({ status: "cancelled" }), "");
   assert.ok(renderRunSections({ status: "pending" }).includes("Validation in progress"));
 });

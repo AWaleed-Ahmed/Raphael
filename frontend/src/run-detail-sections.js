@@ -345,6 +345,16 @@ function errorsSection(run) {
   return section("Errors", `${errors.length} recorded`, `<ul class="rd-list">${list}</ul>`);
 }
 
+const OUTCOMES = { accepted: "Accepted", edited: "Edited", rejected: "Rejected", merged: "Merged", closed_unmerged: "Closed unmerged", deploy_succeeded: "Deploy succeeded", deploy_failed: "Deploy failed", other: "Note" };
+
+// What people told Raphael about this run (verb=feedback and escalation notes), oldest first.
+function feedbackSection(run) {
+  const entries = run.feedback_history || [];
+  if (!entries.length) return "";
+  const row = (e) => `<li><span class="rd-meta">${when(e.recorded_at)}</span><div><b>${esc(OUTCOMES[e.outcome] || label(e.outcome))}</b>${e.actor ? ` <span class="rd-meta">${esc(e.actor)}</span>` : ""}${e.notes ? `<p>${esc(e.notes)}</p>` : ""}</div></li>`;
+  return section("Feedback", `${entries.length} response${entries.length === 1 ? "" : "s"}`, `<ol class="rd-timeline">${entries.map(row).join("")}</ol>`);
+}
+
 function auditSection(run) {
   const events = run.audit_events || [];
   if (!events.length) return "";
@@ -373,6 +383,7 @@ export function renderRunSections(run, extra = {}) {
     escalated ? "" : escalationSection(run),
     budgetSection(run),
     errorsSection(run),
+    feedbackSection(run),
     auditSection(run),
   ].filter(Boolean);
   return sections.map((s) => typeof s === "string" ? s : `<section class="detail-section rd-section"><div class="detail-section-title">${s.mark}<div><h3>${esc(s.title)}</h3><p>${esc(s.subtitle)}</p></div></div>${s.body}</section>`).join("");

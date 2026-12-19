@@ -46,3 +46,12 @@ test("the footer states what is shown and only counts what the server counted", 
   assert.equal(footerNote({ shown: 1 }), "Showing 1 run");
   assert.match(footerNote({ shown: 3, searching: true, hasMore: true }), /3 matches among the runs loaded so far/);
 });
+
+test("search is a server filter: q joins the query and counts as an active filter", () => {
+  assert.equal(runsQuery({ q: "  pull/9 " }), "/v1/runs?limit=50&q=pull%2F9");
+  assert.equal(runsQuery({ repo: "acme/api", q: "" }), "/v1/runs?limit=50&owner=acme&repo=api");
+  assert.equal(filtersActive({ repo: "", status: "", q: "oom" }), true);
+  assert.equal(filtersActive({ repo: "", status: "", q: "  " }), false);
+  assert.equal(matchesFilters({ run_id: "run-1", repository: { owner: "a", name: "b" }, status: "running" }, { q: "run-1" }), true);
+  assert.equal(matchesFilters({ run_id: "run-1", repository: { owner: "a", name: "b" }, status: "running" }, { q: "zzz" }), false);
+});

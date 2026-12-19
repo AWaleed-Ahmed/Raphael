@@ -98,3 +98,13 @@ test("no section markup uses a banned glyph or hardcoded colour", () => {
   const html = settingsView({ ...base, safety: { status: "ready", verdict: dry } });
   assert.ok(!html.includes("✦") && !/#[0-9a-f]{3,8}\b/i.test(html));
 });
+
+test("publish mode reads from /v1/me for every role, and falls back to the verdict for operators", () => {
+  const forReader = (me, over = {}) => settingsView({ ...base, me, operator: false, tenant: tenants[1], tenantId: "gh-2", ...over });
+  assert.match(forReader({ publish_mode: "dry_run" }), /Dry run: nothing is posted to GitHub/);
+  assert.match(forReader({ publish_mode: "live" }), /Live: allowlisted fixes open draft pull requests/);
+  assert.match(forReader({}), /Only operators can see the publishing mode/);
+  // The field wins over the verdict.
+  assert.match(settingsView({ ...base, me: { publish_mode: "dry_run" }, safety: { status: "ready", verdict: live } }), /Dry run: nothing is posted/);
+  assert.match(settingsView({ ...base, safety: { status: "ready", verdict: live } }), /Live: allowlisted/);
+});

@@ -21,15 +21,18 @@ export function parseRepoFilter(value) {
   return parts[0] ? { repo: parts[0] } : {};
 }
 
-export function runsQuery({ repo = "", status = "" } = {}, cursor = null, limit = PAGE_SIZE) {
+// `q` is the free-text search the server runs over every run (id, repository, status, failure class,
+// terminal reason, pull request), not just the rows already loaded.
+export function runsQuery({ repo = "", status = "", q = "" } = {}, cursor = null, limit = PAGE_SIZE) {
   const params = new URLSearchParams({ limit: String(limit) });
   for (const [key, value] of Object.entries(parseRepoFilter(repo))) params.set(key, value);
   if (status) params.set("status", status);
+  if (String(q || "").trim()) params.set("q", String(q).trim());
   if (cursor) params.set("cursor", cursor);
   return `/v1/runs?${params}`;
 }
 
-export const filtersActive = (filters = {}) => Boolean(String(filters.repo || "").trim() || filters.status);
+export const filtersActive = (filters = {}) => Boolean(String(filters.repo || "").trim() || filters.status || String(filters.q || "").trim());
 
 // Append a page without repeating a run a refresh already returned.
 export function appendRuns(current, page) {
@@ -37,7 +40,7 @@ export function appendRuns(current, page) {
   return [...current, ...page.filter((run) => !seen.has(run.run_id))];
 }
 
-// Search over the rows loaded so far: id, repository, failure class and status.
+// Demo mode's search over the rows it has: id, repository, failure class and status. Live consoles ask the server (`q`).
 export function searchRuns(runs, query) {
   const needle = String(query || "").trim().toLowerCase();
   if (!needle) return runs;
@@ -49,7 +52,8 @@ export function matchesFilters(run, filters = {}) {
   const { owner, repo } = parseRepoFilter(filters.repo);
   if (owner && run.repository?.owner !== owner) return false;
   if (repo && run.repository?.name !== repo) return false;
-  return !filters.status || run.status === filters.status;
+  if (filters.status && run.status !== filters.status) return false;
+  return !String(filters.q || "").trim() || searchRuns([run], filters.q).length > 0;
 }
 
 // The line under the list: what is shown, out of how many the server counts when it can say.
