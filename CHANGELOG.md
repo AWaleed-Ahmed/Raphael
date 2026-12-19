@@ -30,10 +30,24 @@ drafts, and Raphael never merges.
   daily keep-alive (#115). Plan and CI harness in #107. Existing JSON/SQLite
   modes are unchanged and remain the default.
 - **Container image** for raphael-core with a CI smoke test (#98, #99).
-- **Release documentation:** SECURITY.md, PRIVACY.md (draft), TERMS.md (draft),
-  `docs/self-host.md`, README hosted and self-host paths, release checklist draft.
+- **Release documentation:** SECURITY.md, PRIVACY.md, TERMS.md,
+  `docs/self-host.md`, README hosted and self-host paths (#118).
+- **Deploy readiness:** env manifests for core and console, a deploy runbook
+  (`docs/deploy-vercel.md`), and a whole-pipeline E2E from signed webhook to
+  draft PR on a real kind cluster in CI (#120).
+- **Public hardening:** signed webhooks and TLS required in production,
+  per-tenant rate limits and a daily run quota, workspace data deletion (also on
+  App uninstall) and 90-day retention (#119).
+- **Console onboarding:** a four-step setup from installing the App to the first
+  Ignis heartbeat, with a pre-filled `helm install` command (#122).
+- **Console actions and settings:** cancel, copy fix, retry, error messages per
+  code, a Settings page with safety checks, webhook token and data deletion,
+  metrics from `/v1/metrics`, and Recent runs search, filters and Load more (#123).
 
 #### Changed
+
+- Production builds show no demo or sample data; demo mode is an explicit
+  opt-in, and core refuses simulated sandboxes in production (#121).
 
 - Console loads live runs on first render; Next.js updated to 16.4.6 for a
   security advisory (#116).
@@ -51,14 +65,15 @@ drafts, and Raphael never merges.
 #### Security
 
 - Production access is read-only; sandbox fixtures use synthetic values.
-- Full-history secret scan of Raphael and Ignis found no real credentials, only
-  test fixtures. Re-run a dedicated scanner before going public.
+- Full-history gitleaks 8.30.1 scan of Raphael and Ignis (2026-12-19): no real
+  credentials. Raphael's 76 hits are test placeholders, public commit URLs,
+  plugin versions and hashes in evidence files; Ignis is clean.
+- Private vulnerability reporting is enabled on both repositories.
 
 #### Known gaps before tagging
 
-- Webhook signature enforcement, rate limits, retention and deletion jobs
-  (hardening work in progress).
-- Console redesign (#117) and onboarding wizard.
+- Publishing per GitHub installation, one run per incident, repository list,
+  feedback history and server-side search (in progress).
 - Release gates #85, #86, #87 and #91 are not yet met.
 - Local ML, healthy baselines and provider qualification are outside v1.
 

@@ -1,8 +1,6 @@
 # Terms of use
 
-> **Draft.** Plain-language terms, not legal advice and not reviewed by a
-> lawyer. The owner must review and adapt them before the hosted service goes
-> public.
+> Plain-language terms, not legal advice and not reviewed by a lawyer.
 
 ## What this is
 
@@ -16,14 +14,17 @@ may be slow, limited, changed or shut down at any time, with or without notice.
 - You need a GitHub account and may only connect repositories you are allowed
   to use this way.
 - You run your own Ignis connector and bring your own LLM key. You are
-  responsible for that machine, its cost and what it sends to your LLM provider.
+  responsible for that cluster, its cost and what it sends to your LLM provider.
+  The connector needs permissions across namespaces to create and remove its
+  sandbox namespaces, so run it on a dedicated or non-production cluster.
 - Raphael opens **draft** pull requests (publishing is dry-run by default) and
   never merges. A human must review every change. Do not merge or deploy a
   suggestion you have not understood.
 - Do not use it to attack, overload or probe other people's systems, to
   circumvent limits, to send content you do not have the right to share, or
   for anything unlawful.
-- I may rate-limit, suspend or remove tenants that abuse the service.
+- Usage is limited (for example a daily cap on runs per workspace). I may
+  rate-limit, suspend or remove tenants that abuse the service.
 
 ## No warranty
 
@@ -57,4 +58,4 @@ I may update these terms; the date below changes when I do. Contact is through
 issues on the repository (do not post sensitive details) and private
 vulnerability reporting for security matters ([SECURITY.md](SECURITY.md)).
 
-_Last updated: DRAFT, 2026-12-18._
+_Last updated: 2026-12-19._
