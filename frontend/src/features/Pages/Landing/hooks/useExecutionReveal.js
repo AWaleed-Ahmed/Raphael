@@ -2,6 +2,7 @@
 
 import { useLayoutEffect } from "react";
 import gsap from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
 
 // Round each bend within the available segment length so tight mobile lanes
 // stay outside the cards without overshooting their connection points.
@@ -163,29 +164,16 @@ export function useExecutionReveal({ ready, reduced }) {
     resize.observe(board);
     document.fonts?.ready.then(scheduleMeasure);
 
-    let observer;
     let timeline;
-    let waitingFor;
-    let boardVisible = false;
-    let started = false;
-    let finished = false;
-    const visible = new Set();
-    function resume() {
-      if (!timeline || !started || finished || !boardVisible || document.visibilityState === "hidden") return;
-      if (waitingFor && !visible.has(waitingFor) && waitingFor.getBoundingClientRect().bottom > 0) return;
-      waitingFor = null;
-      timeline.play();
-    }
-    function onTabVisibility() {
-      if (document.visibilityState === "hidden") timeline?.pause();
-      else resume();
-    }
-
     const context = gsap.context(() => {
       if (reduced) {
         phaseGroups.forEach((group) => { group.dataset.phaseState = "complete"; });
         return;
       }
+      gsap.registerPlugin(ScrollTrigger);
+      const pinTarget = board;
+      const scrollDistance = () => Math.max(5800, window.innerHeight * 6.8);
+
       gsap.set([...nodes.values()], { opacity: 0 });
       gsap.set([...paths.values()], { attr: { "stroke-dasharray": 1, "stroke-dashoffset": 1 } });
       if (progressPaths.size) gsap.set([...progressPaths.values()], { attr: { "stroke-dasharray": 1, "stroke-dashoffset": 1 } });
@@ -194,12 +182,58 @@ export function useExecutionReveal({ ready, reduced }) {
       if (frameReveals.length) gsap.set(frameReveals, { attr: { "stroke-dasharray": 1, "stroke-dashoffset": 1 } });
       const washes = [...board.querySelectorAll("[data-execution-wash]")];
       if (washes.length) gsap.set(washes, { clipPath: "inset(0 100% 0 0)" });
-      timeline = gsap.timeline({ paused: true, onComplete: () => { finished = true; } });
 
-      function gate(id, at) {
-        const node = nodes.get(id);
-        timeline.addPause(at, () => { waitingFor = node; resume(); });
+      const phaseEvents = [];
+      const stageEvents = [];
+      function syncStates(time) {
+        const phaseState = new Map();
+        for (const [at, id] of phaseEvents) {
+          if (time < at) continue;
+          if (id === "__complete__") {
+            const handoff = phaseGroups.get("handoff");
+            if (handoff) phaseState.set("handoff", "complete");
+          } else {
+            phaseGroups.forEach((_, phase) => {
+              if (phase === id) phaseState.set(phase, "active");
+              else if (phaseState.get(phase) === "active") phaseState.set(phase, "complete");
+            });
+          }
+        }
+        phaseGroups.forEach((group, phase) => {
+          const state = phaseState.get(phase);
+          if (state) group.dataset.phaseState = state;
+          else group.removeAttribute("data-phase-state");
+        });
+
+        const stageState = new Map();
+        for (const [at, id, state] of stageEvents) {
+          if (time >= at) stageState.set(id, state);
+        }
+        frames.forEach((frame, id) => {
+          if (id.startsWith("phase-")) return;
+          const state = stageState.get(id);
+          if (state) frame.parentElement.dataset.stageState = state;
+          else frame.parentElement.removeAttribute("data-stage-state");
+        });
       }
+
+      timeline = gsap.timeline({
+        scrollTrigger: {
+          trigger: pinTarget,
+          // Activate scroll lock right after the heading line scrolls past the header.
+          start: "top 112px",
+          end: () => `+=${scrollDistance()}`,
+          pin: true,
+          pinSpacing: true,
+          scrub: 1.6,
+          invalidateOnRefresh: true,
+          refreshPriority: 0,
+        },
+        onUpdate: () => {
+          syncStates(timeline.time());
+        },
+      });
+
       function show(id, at) {
         const node = nodes.get(id);
         timeline.to(node, { opacity: 1, duration: 0.4, ease: "power2.out" }, at);
@@ -214,18 +248,13 @@ export function useExecutionReveal({ ready, reduced }) {
           attr: { "stroke-dashoffset": 0 }, duration: 0.9, ease: "power2.inOut",
         }, at);
         if (!id.startsWith("phase-")) {
-          timeline.call(() => { frame.parentElement.dataset.stageState = "active"; }, [], at);
+          stageEvents.push([at, id, "active"]);
         }
       }
       function enterPhase(id, at) {
         const label = phaseLabels.get(id);
         if (label) timeline.to(label, { opacity: 1, duration: 0.4, ease: "power2.out" }, at);
-        timeline.call(() => {
-          phaseGroups.forEach((group, phase) => {
-            if (phase === id) group.dataset.phaseState = "active";
-            else if (group.dataset.phaseState === "active") group.dataset.phaseState = "complete";
-          });
-        }, [], at);
+        phaseEvents.push([at, id]);
         revealFrame(`phase-${id}`, at);
       }
       function advancePhase(from, to, at, duration) {
@@ -243,11 +272,9 @@ export function useExecutionReveal({ ready, reduced }) {
       let cursor = 0;
       enterPhase("signals", cursor);
       ["event", "manifest"].forEach((id) => {
-        gate(id, cursor);
         show(id, cursor);
         cursor += 0.55;
       });
-      gate("investigate", cursor);
       const inputsAt = cursor;
       const inputDuration = connect("signals", "execution", inputsAt);
       advancePhase("signals", "execution", inputsAt, inputDuration);
@@ -255,59 +282,41 @@ export function useExecutionReveal({ ready, reduced }) {
       const steps = ["investigate", "sandbox", "prepare"];
       steps.forEach((id, index) => {
         if (index > 0) {
-          gate(id, cursor);
           cursor += connect(steps[index - 1], id, cursor);
-          const previousFrame = frames.get(steps[index - 1]);
-          if (previousFrame) timeline.call(() => { previousFrame.parentElement.dataset.stageState = "complete"; }, [], cursor);
+          if (frames.get(steps[index - 1])) {
+            stageEvents.push([cursor, steps[index - 1], "complete"]);
+          }
         }
         show(id, cursor);
         cursor += 0.4;
         const detail = `${id}-detail`;
-        gate(detail, cursor);
         cursor += connect(id, detail, cursor);
         show(detail, cursor);
         cursor += 0.55;
       });
       ["draft", "review"].forEach((id, index) => {
-        gate(id, cursor);
         const duration = connect("prepare", id, cursor);
         if (index === 0) {
           advancePhase("execution", "handoff", cursor, duration);
-          const lastFrame = frames.get("prepare");
-          if (lastFrame) timeline.call(() => { lastFrame.parentElement.dataset.stageState = "complete"; }, [], cursor + duration);
+          if (frames.get("prepare")) {
+            stageEvents.push([cursor + duration, "prepare", "complete"]);
+          }
         }
         cursor += duration;
         show(id, cursor);
         cursor += 0.55;
       });
-      timeline.call(() => {
-        const handoff = phaseGroups.get("handoff");
-        if (handoff) handoff.dataset.phaseState = "complete";
-      }, [], cursor);
-
-      observer = new IntersectionObserver((entries) => {
-        entries.forEach((entry) => {
-          if (entry.target === board) boardVisible = entry.isIntersecting;
-          else if (entry.isIntersecting) visible.add(entry.target);
-          else visible.delete(entry.target);
-        });
-        if (!boardVisible) timeline.pause();
-        else {
-          started = true;
-          resume();
-        }
-      }, { threshold: 0.01 });
-      observer.observe(board);
-      nodes.forEach((node) => observer.observe(node));
+      phaseEvents.push([cursor, "__complete__"]);
+      // Hold the completed diagram briefly before releasing the pin.
+      timeline.to({}, { duration: 0.7 }, cursor);
+      syncStates(0);
+      ScrollTrigger.refresh();
     }, board);
-    document.addEventListener("visibilitychange", onTabVisibility);
 
     return () => {
       disposed = true;
       cancelAnimationFrame(frame);
       resize.disconnect();
-      observer?.disconnect();
-      document.removeEventListener("visibilitychange", onTabVisibility);
       context.revert();
       phaseGroups.forEach((group) => group.removeAttribute("data-phase-state"));
       frames.forEach((frame) => frame.parentElement.removeAttribute("data-stage-state"));

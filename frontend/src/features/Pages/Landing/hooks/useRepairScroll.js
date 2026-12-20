@@ -15,7 +15,7 @@ export function useRepairScroll({ root, reduced, ready, introComplete, setActive
     gsap.registerPlugin(ScrollTrigger);
     let observer;
     const context = gsap.context(() => {
-      const distance = () => Math.max(180, window.innerHeight * 0.3) * (count - 1);
+      const distance = () => Math.max(360, window.innerHeight * 0.55) * (count - 1);
       // Native sticky never switches positioning modes at the scroll boundary.
       // Reserve the entire travel distance before any section is measured.
       const measure = () => gsap.set(track, { height: root.current.offsetHeight + distance() });
