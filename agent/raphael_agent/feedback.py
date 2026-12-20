@@ -99,7 +99,9 @@ def _for_schema(event: dict[str, Any]) -> dict[str, Any]:
         out[key] = value
     repo = out.get("repository")
     if isinstance(repo, dict):
-        cleaned = {k: v for k, v in repo.items() if v is not None}
+        # The feedback schema names a repository by owner/name only; connector runs
+        # also carry clone_url, which must not fail the whole feedback event.
+        cleaned = {k: v for k, v in repo.items() if v is not None and k in ("owner", "name")}
         if cleaned:
             out["repository"] = cleaned
         else:
