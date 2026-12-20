@@ -111,3 +111,14 @@ def test_feedback_from_run_fields():
     assert event["failure_class"] == "probe_misconfiguration"
     assert event["run_id"] == run["run_id"]
     assert event["actor"] == "bob"
+
+
+def test_feedback_for_a_connector_run_drops_repository_fields_outside_the_schema(tmp_path):
+    """Connector-job runs carry repository.clone_url; recording feedback must still work."""
+    from raphael_agent.feedback import JsonlFeedbackRecorder, feedback_from_run
+
+    run = {"run_id": "job-1", "repository": {"owner": "acme", "name": "svc",
+                                             "clone_url": "https://github.com/acme/svc.git"}}
+    recorder = JsonlFeedbackRecorder(tmp_path / "feedback.jsonl")
+    row = recorder.record(feedback_from_run(run, outcome="accepted", source="http"))
+    assert row["outcome"] == "accepted" and row["run_id"] == "job-1"
