@@ -4,7 +4,7 @@ import { renderRunSections } from "./run-detail-sections.js";
 import "./run-detail.css";
 import { createTooltips, loadCollapsed, saveCollapsed } from "./sidebar.js";
 import { createProfileMenu, demoMetrics } from "./profile-menu.js";
-import { feedMarkup, listsMarkup, LISTS, LIST_ROWS, storyFeed, GROUPS, deliveries, deliveryFacts, deliveryNote, group, groupRuns, groupCounts, groupIcon, inIgnis, parseView, shortCount, symbol, viewHash } from "./overview.js";
+import { feedMarkup, listsMarkup, LISTS, LIST_ROWS, storyFeed, GROUPS, deliveries, deliveryFacts, deliveryNote, group, groupRuns, groupCounts, groupIcon, inIgnis, parseView, shortCount, stageName, symbol, viewHash } from "./overview.js";
 import { autoRange, demoHistory, healthBody, healthCard, healthSeries, mountHealth, RANGES } from "./deploy-health.js";
 import { playSampleRun } from "./sample-run.js";
 import { createIntegrations } from "./integrations.js";
@@ -483,11 +483,20 @@ function watchSampleRun() {
   playSampleRun(sample, mockDetails[sample.run_id], { onOpen: open, returnFocus: () => document.querySelector("#profile-trigger-side") });
 }
 
+function progressPills(runs, records) {
+  const sandbox = runs.filter((run) => inIgnis(records[run.run_id])).length;
+  const pending = runs.filter((run) => run.status === "pending").length;
+  return `<div class="group-pills" aria-label="Pipeline breakdown"><span class="group-pill accent"><i aria-hidden="true"></i>${sandbox} In Ignis sandbox</span><span class="group-pill"><i aria-hidden="true"></i>${pending} Waiting to start</span></div>`;
+}
+
 // A group's own view: its runs beside the selected run's detail, with a way back.
 function groupView(id, records, selected) {
   const meta = group(id);
-  const hasRuns = state.loading || (id === "recent" ? state.runs.length : groupRuns(id, state.runs, records).length);
-  return `<div class="view-head"><div><button type="button" class="back-button" data-open-view="overview">${symbol("arrow-left")}Back to Overview</button><h1 tabindex="-1">${meta.title}</h1><p class="lede">${meta.about}</p></div>${investigateButton()}</div>${id === "recent" ? "" : cappedNote()}
+  const runs = groupRuns(id, state.runs, records);
+  const hasRuns = state.loading || (id === "recent" ? state.runs.length : runs.length);
+  const back = id === "progress" ? "" : `<button type="button" class="back-button" data-open-view="overview">${symbol("arrow-left")}Back to Overview</button>`;
+  const right = id === "progress" ? progressPills(runs, records) : investigateButton();
+  return `<div class="view-head"><div>${back}<h1 tabindex="-1">${meta.title}</h1><p class="lede">${meta.about}</p></div>${right}</div>${id === "recent" ? "" : cappedNote()}
     <div class="content-grid ${hasRuns ? "" : "no-detail"}"><div class="group-column">${groupSection(id, records)}</div>${hasRuns ? `<aside class="detail-card" aria-label="Run detail">${detailPanel(selected)}</aside>` : ""}</div>`;
 }
 
@@ -498,8 +507,13 @@ function groupSection(id, records) {
   // A long group stops at the cap, unless the run being read sits below it.
   const limit = id === "recent" || state.showAll || listed.findIndex((run) => run.run_id === state.selectedRunId) >= GROUP_ROWS ? Infinity : GROUP_ROWS;
   const more = listed.length > limit ? `<button type="button" class="more-button" data-action="show-all">Show all ${listed.length}</button>` : "";
-  const row = (run) => runRow(run, inIgnis(records[run.run_id]) ? `${IGNIS_MARK}In the Ignis sandbox` : "");
-  const body = id === "recent" ? recentCard(limit) : id === "safety" ? safetyCard(records, limit) : `<div class="runs-card">${runs.length ? runs.slice(0, limit).map(row).join("") : emptyRuns(state.loading ? "Loading runs…" : meta.empty)}</div>`;
+  const rowNote = (run) => {
+    const record = records[run.run_id];
+    if (id === "progress") return `${inIgnis(record) ? IGNIS_MARK : ""}${esc(stageName(run, record))}`;
+    return inIgnis(record) ? `${IGNIS_MARK}In the Ignis sandbox` : "";
+  };
+  const emptyHint = id === "progress" ? "Active investigations and sandbox reproductions appear here while Raphael works on a failed deploy." : "";
+  const body = id === "recent" ? recentCard(limit) : id === "safety" ? safetyCard(records, limit) : `<div class="runs-card">${runs.length ? runs.slice(0, limit).map((run) => runRow(run, rowNote(run))).join("") : emptyRuns(state.loading ? "Loading runs…" : meta.empty, state.loading ? "" : emptyHint)}</div>`;
   return `<section class="group-section" data-group="${id}" aria-label="${meta.title}">${body}${more}</section>`;
 }
 
