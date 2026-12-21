@@ -64,25 +64,26 @@ export default function RepairWorkflow() {
       <SectionNotch variant="workflow" />
       <div
         className={`
-          wrap relative w-[min(1280px,calc(100%-112px))] max-[1100.01px]:w-[calc(100%-64px)]
+          wrap relative w-[min(1480px,calc(100%-112px))] max-[1100.01px]:w-[calc(100%-64px)]
           max-[767.01px]:w-[calc(100%-40px)] mx-auto
         `}
       >
         <div
           className={`
           section-intro grid grid-cols-[1fr_2fr_1fr] gap-6 items-start mb-[45px] [&_>_.label]:pt-[7px]
-          [&_>_p:last-child]:text-(--muted) [&_>_p:last-child]:text-[12px] [&_>_p:last-child]:pt-[7px]
+          [&_>_p:last-child]:text-(--muted) [&_>_p:last-child]:text-[17px] [&_>_p:last-child]:pt-[7px]
           max-[1100.01px]:grid-cols-[1fr_2fr] max-[1100.01px]:[&_>_p:last-child]:col-2 max-[767.01px]:block
           max-[767.01px]:mb-[30px] max-[767.01px]:[&_h2]:mt-5 max-[767.01px]:[&_>_p:last-child]:pt-5 workflow-intro
         `}
         >
           <p
             className={`
-          label [font:400_10px/1.7_var(--sans)] uppercase
+          label inline-flex items-center gap-[10px] [font:400_15px/1.6_var(--sans)] uppercase
           tracking-[0.07em] text-(--muted)
         `}
           >
-            02 / The repair loop
+            <span className="text-(--accent) font-medium">{"02"}</span>
+            <span>{"The repair loop"}</span>
           </p>
           <h2 id="workflow-title">
             A path through
@@ -182,14 +183,14 @@ export default function RepairWorkflow() {
           </div>
           <div
             className={`
-          inspection min-w-0 bg-(--surface) [border:1px_solid_#4e465f] rounded-[6px] overflow-clip
-          [&_h3]:text-[26px] [&_h3]:min-h-17 [&_h3]:max-w-[470px] [&_.stage-copy]:m-[16px_0_22px]
-          [&_.stage-copy]:text-[14px] [&_.stage-copy]:leading-[1.7] [&_.stage-copy]:min-h-18
-          [&_.stage-copy]:max-w-[510px] [&_.stage-copy]:text-(--muted) [&_.trace-file]:min-w-0
+          inspection spotlight-card min-w-0 bg-(--surface) [border:1px_solid_#4e465f] rounded-[12px] overflow-clip
+          [&_h3]:text-[33px] [&_h3]:min-h-18 [&_h3]:max-w-[560px] [&_.stage-copy]:m-[16px_0_22px]
+          [&_.stage-copy]:text-[18px] [&_.stage-copy]:leading-[1.7] [&_.stage-copy]:min-h-18
+          [&_.stage-copy]:max-w-[560px] [&_.stage-copy]:text-(--muted) [&_.trace-file]:min-w-0
           [&_.trace-file]:wrap-anywhere [&_.stage-evidence]:py-[15px] [&_.stage-evidence]:min-h-40
-          max-[767.01px]:[&_h3]:text-[24px] max-[767.01px]:[&_h3]:min-h-[65px]
-          max-[767.01px]:[&_.stage-copy]:text-[13px] max-[767.01px]:[&_.stage-copy]:min-h-25
-          max-[767.01px]:[&_.stage-evidence]:text-[10px] max-[767.01px]:[&_.stage-evidence]:min-h-[170px]
+          max-[767.01px]:[&_h3]:text-[27px] max-[767.01px]:[&_h3]:min-h-[65px]
+          max-[767.01px]:[&_.stage-copy]:text-[16px] max-[767.01px]:[&_.stage-copy]:min-h-25
+          max-[767.01px]:[&_.stage-evidence]:text-[13px] max-[767.01px]:[&_.stage-evidence]:min-h-[170px]
           [@media((forced-colors:_active))]:[border:1px_solid_CanvasText]
         `}
             id="stage-detail"
@@ -198,12 +199,12 @@ export default function RepairWorkflow() {
               className={`
           inspection-toolbar flex items-center justify-between flex-wrap gap-2 p-[17px_24px]
           [border-bottom:1px_solid_var(--line)] bg-[#21212e] max-[767.01px]:p-[14px_18px]
-          max-[767.01px]:[&_.label]:text-[9px]
+          max-[767.01px]:[&_.label]:text-[12px]
         `}
             >
               <span
                 className={`
-          label [font:400_10px/1.7_var(--mono)] uppercase
+          label [font:400_13px/1.7_var(--mono)] uppercase
           tracking-[0.07em] text-(--muted)
         `}
               >
@@ -211,7 +212,7 @@ export default function RepairWorkflow() {
               </span>
               <span
                 key={active}
-                className={`inspection-scope text-[#c9b7ed] text-[11px] max-[767.01px]:text-[10px] ${styles.scope}`}
+                className={`inspection-scope text-[#c9b7ed] text-[15px] max-[767.01px]:text-[13px] ${styles.scope}`}
                 id="stage-scope"
               >
                 {stage.scope}
@@ -229,7 +230,7 @@ export default function RepairWorkflow() {
                   <div className="inspection-heading flex justify-between items-center mb-4 [&_.label]:text-[#c8c1d9]">
                     <span
                       className={`
-          label [font:400_10px/1.7_var(--mono)] uppercase
+          label [font:400_13px/1.7_var(--mono)] uppercase
           tracking-[0.07em] text-(--muted)
         `}
                       id={active === index ? "stage-label" : undefined}
@@ -255,8 +256,8 @@ export default function RepairWorkflow() {
                     <div
                       className={`
           trace-heading flex flex-wrap items-center gap-2 p-[12px_16px] [border-bottom:1px_solid_var(--line)]
-          text-[#bfb9cc] [font:10px_var(--mono)] [&_.icon]:w-[15px] [&_.icon]:h-[15px] [&_.icon]:basis-[15px]
-          max-[767.01px]:p-[11px_12px] max-[767.01px]:text-[9px]
+          text-[#bfb9cc] [font:15px_var(--mono)] [&_.icon]:w-[17px] [&_.icon]:h-[17px] [&_.icon]:basis-[17px]
+          max-[767.01px]:p-[11px_12px] max-[767.01px]:text-[13px]
         `}
                     >
                       <Icon name="file-code" />
@@ -267,7 +268,7 @@ export default function RepairWorkflow() {
                         {stage.file}
                       </span>
                       <span
-                        className="trace-badge ml-auto text-[#cbb8f5] [font:10px_var(--sans)] max-[767.01px]:basis-full max-[767.01px]:m-0"
+                        className="trace-badge ml-auto text-[#cbb8f5] [font:15px_var(--sans)] max-[767.01px]:basis-full max-[767.01px]:m-0"
                         id={active === index ? "trace-badge" : undefined}
                       >
                         {stage.badge}
@@ -291,8 +292,8 @@ export default function RepairWorkflow() {
                   </div>
                   <p
                     className={`
-          inspection-result flex items-center gap-[10px] text-[#cbc3da] text-[12px] mt-5 min-h-[38px]
-          [&_.icon]:text-(--accent) max-[767.01px]:text-[11px]
+          inspection-result flex items-center gap-[10px] text-[#cbc3da] text-[16px] mt-5 min-h-[38px]
+          [&_.icon]:text-(--accent) max-[767.01px]:text-[14px]
         `}
                   >
                     <Icon name="fingerprint" />
@@ -306,7 +307,7 @@ export default function RepairWorkflow() {
             <div
               className={`
           inspection-footer flex items-center gap-[10px] relative [border-top:1px_solid_var(--line)] p-[15px_28px]
-          text-[#bcb7ca] text-[11px] max-[767.01px]:p-[14px_18px] max-[767.01px]:text-[10px]
+          text-[#bcb7ca] text-[15px] max-[767.01px]:p-[14px_18px] max-[767.01px]:text-[13px]
         `}
             >
               <span
@@ -327,7 +328,7 @@ export default function RepairWorkflow() {
           max-[767.01px]:gap-[22px]
         `}
         >
-          <p id="repair-navigation-hint" className="workflow-caveat text-(--muted) text-[13px] max-w-90 max-[767.01px]:text-[12px]">
+          <p id="repair-navigation-hint" className="workflow-caveat text-(--muted) text-[17px] max-w-120 max-[767.01px]:text-[15px]">
             Select a step, scroll to follow the repair, or use the arrow keys.
           </p>
         </div>

@@ -35,13 +35,13 @@ export default function Header() {
   }, []);
   return (
     <header ref={root} className={`
-          site-header sticky top-0 z-25 min-h-23 flex items-center justify-between gap-7
+          site-header sticky top-0 z-25 min-h-21 flex items-center justify-between gap-7
           [border:1px_solid_transparent] rounded-[999px]
-          [transition:min-height_280ms_cubic-bezier(0.2,0.7,0.2,1),transform_280ms_cubic-bezier(0.2,0.7,0.2,1),color_280ms_ease,background-color_280ms_ease,border-color_280ms_ease,box-shadow_280ms_ease]
-          [&_nav]:flex [&_nav]:items-center [&_nav]:gap-7 [&_nav]:text-[12px] [&_nav]:ml-auto [&_nav_a]:py-3
+          [transition:width_280ms_cubic-bezier(0.2,0.7,0.2,1),padding_280ms_cubic-bezier(0.2,0.7,0.2,1),transform_280ms_cubic-bezier(0.2,0.7,0.2,1),color_280ms_ease,background-color_280ms_ease,border-color_280ms_ease,box-shadow_280ms_ease]
+          [&_nav]:flex [&_nav]:items-center [&_nav]:gap-8 [&_nav]:text-[17px] [&_nav]:ml-auto [&_nav_a]:py-3
           [&_nav_a:hover]:text-(--accent) [&_nav_a[aria-current]]:text-(--accent)
-          [&.is-scrolled]:w-[min(760px,calc(100vw-32px))] [&.is-scrolled]:min-h-18 [&.is-scrolled]:px-[18px]
-          [&.is-scrolled]:mx-auto [&.is-scrolled]:transform-[translateY(5px)_scale(0.97)]
+          [&.is-scrolled]:w-[min(920px,calc(100vw-32px))] [&.is-scrolled]:px-[22px]
+          [&.is-scrolled]:mx-auto [&.is-scrolled]:transform-[translateY(8px)_scale(0.95)]
           [&.is-scrolled]:border-[#ffffff24] [&.is-scrolled]:bg-[#15151ce8]
           [&.is-scrolled]:[box-shadow:0_10px_34px_#07071035]
           [&.is-scrolled]:[backdrop-filter:blur(18px)_saturate(130%)]
@@ -64,7 +64,7 @@ export default function Header() {
           [&.is-scrolled.is-light_.menu-toggle]:text-[#17141f] [&.is-scrolled.is-light_.menu-toggle]:bg-[#ffffffa8]
           [&.is-scrolled.is-light_.menu-toggle]:border-[#27203730] max-[1100.01px]:gap-[22px]
           max-[1100.01px]:[&_nav]:gap-5 min-[768px]:max-[900.01px]:[&_nav]:gap-[14px]
-          min-[768px]:max-[900.01px]:[&_nav]:text-[11px] min-[768px]:max-[900.01px]:gap-[18px]
+          min-[768px]:max-[900.01px]:[&_nav]:text-[14px] min-[768px]:max-[900.01px]:gap-[18px]
           max-[767.01px]:min-h-19 max-[767.01px]:gap-3 max-[767.01px]:[&_nav]:flex max-[767.01px]:[&_nav]:flex-wrap
           max-[767.01px]:[&_nav]:gap-[10px_22px] max-[767.01px]:[&_nav]:p-[12px_0] max-[767.01px]:[&_nav]:ml-0
           max-[767.01px]:[&:not(.js-ready)]:flex-wrap max-[767.01px]:[&:not(.js-ready)_nav]:order-3
@@ -81,19 +81,19 @@ export default function Header() {
           max-[767.01px]:[&.js-ready.is-light_nav.is-open]:bg-[#f1eff7f5]
           max-[767.01px]:[&.js-ready.is-light_nav.is-open]:border-[#17141f20]
           max-[767.01px]:[&.js-ready.is-light_nav.is-open]:[box-shadow:0_16px_35px_#15122225]
-          max-[767.01px]:[&_.button-glass]:text-[10px] max-[767.01px]:[&_.button-glass]:px-[10px]
+          max-[767.01px]:[&_.button-glass]:text-[13px] max-[767.01px]:[&_.button-glass]:px-[12px]
           max-[767.01px]:[&_.button-glass]:gap-2 max-[767.01px]:[&_.button-glass_.icon]:w-[15px]
           max-[767.01px]:[&_.button-glass_.icon]:h-[15px] max-[767.01px]:[&_.button-glass_.icon]:basis-[15px]
           max-[380.01px]:gap-2 max-[380.01px]:[&.is-scrolled]:px-[10px]
-          [@media((prefers-reduced-motion:_reduce))]:[transition:none] wrap w-[min(1280px,calc(100%-112px))]
+          [@media((prefers-reduced-motion:_reduce))]:[transition:none] wrap w-[min(1480px,calc(100%-112px))]
           max-[1100.01px]:w-[calc(100%-64px)] max-[767.01px]:w-[calc(100%-40px)] js-ready mx-auto
         `}>
       <span className="header-intro-pill" aria-hidden="true" />
       <a className="wordmark inline-flex items-center gap-[11px] shrink-0 max-[767.01px]:gap-[10px] max-[380.01px]:gap-2" href="#" aria-label="Raphael home">
         <BrandMark />
         <span className={`
-          brand-name [font:500_34px/1.15_'Telma',var(--display)] tracking-tight whitespace-nowrap
-          min-[768px]:max-[900.01px]:text-[31px] max-[767.01px]:text-[31px] max-[380.01px]:text-[28px]
+          brand-name [font:500_42px/1.15_'Telma',var(--display)] tracking-tight whitespace-nowrap
+          min-[768px]:max-[900.01px]:text-[35px] max-[767.01px]:text-[35px] max-[380.01px]:text-[32px]
         `} aria-hidden="true">
           {"raphael"}
         </span>
@@ -117,8 +117,8 @@ export default function Header() {
           [transition:background-color_180ms_ease,border-color_180ms_ease,box-shadow_180ms_ease]
           [&:hover]:bg-[#d1beff] [@media((forced-colors:_active))]:[border:1px_solid_CanvasText] button-glass
           [&.button-glass]:bg-[#262333] [&.button-glass]:text-[#eeedf3] [&.button-glass]:border-[#ddd2ff40]
-          [&.button-glass]:rounded-[6px] [&.button-glass]:min-h-11 [&.button-glass]:p-[10px_15px]
-          [&.button-glass]:gap-[14px] [&.button-glass]:text-[12px]
+          [&.button-glass]:rounded-[6px] [&.button-glass]:min-h-13 [&.button-glass]:p-[12px_20px]
+          [&.button-glass]:gap-[10px] [&.button-glass]:text-[17px]
           [&.button-glass]:[box-shadow:inset_0_1px_0_#ffffff12,0_4px_16px_#08091420]
           [&.button-glass:hover]:bg-[#393044] [&.button-glass:hover]:border-[#ddd2ff80]
           [&.button-glass:hover]:text-white
@@ -131,12 +131,12 @@ export default function Header() {
           supports-[((backdrop-filter:_blur(12px))_or_(-webkit-backdrop-filter:_blur(12px)))]:[&.button-glass]:[-webkit-backdrop-filter:blur(12px)_saturate(125%)]
           supports-[((backdrop-filter:_blur(12px))_or_(-webkit-backdrop-filter:_blur(12px)))]:[&.button-glass:hover]:bg-[#393044d1]
           supports-[((backdrop-filter:_blur(12px))_or_(-webkit-backdrop-filter:_blur(12px)))]:[&.button-glass:focus-visible]:bg-[#393044d1]
-          min-[768px]:max-[900.01px]:[&.button-glass]:text-[11px] min-[768px]:max-[900.01px]:[&.button-glass]:gap-2
+          min-[768px]:max-[900.01px]:[&.button-glass]:text-[14px] min-[768px]:max-[900.01px]:[&.button-glass]:gap-2
           min-[768px]:max-[900.01px]:[&.button-glass]:px-3 max-[380.01px]:[&.button-glass_.icon]:w-[14px]
           max-[380.01px]:[&.button-glass_.icon]:h-[14px] max-[380.01px]:[&.button-glass_.icon]:basis-[14px]
         `} href="/auth/login/" aria-label="Sign in">
+          <Icon name="user" className="icon w-[18px] h-[18px] fill-current flex-[0_0_18px] align-middle pointer-events-none" />
           <span>{"Sign in"}</span>
-          <Icon name="arrow-up-right" className="icon w-[18px] h-[18px] fill-current flex-[0_0_18px] align-middle pointer-events-none" />
         </a>
         <button
           ref={menu}

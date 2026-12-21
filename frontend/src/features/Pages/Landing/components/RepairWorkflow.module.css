@@ -104,12 +104,12 @@
 }
 .stageControls button {
   min-width: 0;
-  min-height: 44px;
+  min-height: 50px;
   border: 1px solid transparent;
   border-radius: 999px;
   background: transparent;
   color: var(--muted);
-  font: 500 12px var(--sans);
+  font: 500 16px var(--sans);
   font-variant-numeric: tabular-nums;
   cursor: pointer;
   transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease;
@@ -204,20 +204,20 @@
 .number {
   display: block;
   color: #bda4ff;
-  font: 500 20px/1.4 var(--sans);
+  font: 500 24px/1.4 var(--sans);
   letter-spacing: 0.08em;
   margin-bottom: 8px;
 }
 .stageHeading h3 {
-  font: 400 clamp(40px, 4vw, 60px)/1.08 var(--display);
+  font: 400 clamp(50px, 4.8vw, 74px)/1.07 var(--display);
   letter-spacing: -0.035em;
 }
 .copy {
-  margin: 10px 0 0;
+  margin: 12px 0 0;
   color: #bcb5cd;
-  font-size: 14px;
-  max-width: 280px;
-  line-height: 1.8;
+  font-size: 19px;
+  max-width: 380px;
+  line-height: 1.65;
 }
 .connection {
   position: absolute;
@@ -243,10 +243,10 @@
   justify-content: space-between;
   gap: 16px;
   color: #a9a1ba;
-  font: 10px var(--sans);
+  font: 15px var(--sans);
 }
 .hint {
-  font-size: 11px;
+  font-size: 15px;
   color: #aaa3b8;
 }
 .skip {
@@ -254,7 +254,7 @@
   align-items: center;
   gap: 8px;
   color: #d5c9ed;
-  font-size: 11px;
+  font-size: 15px;
 }
 .skip:hover {
   text-decoration: underline;
@@ -323,7 +323,7 @@
     height: 16px;
   }
   .progress {
-    font-size: 9px;
+    font-size: 12px;
   }
   .layout :global(.inspection-body) {
     padding: 14px 18px;
@@ -339,7 +339,7 @@
   }
   .layout :global(.stage-evidence) {
     min-height: 105px;
-    font-size: 9px;
+    font-size: 12px;
     line-height: 1.5;
   }
   .layout :global(.inspection-toolbar),
@@ -349,7 +349,7 @@
   .layout :global(.inspection-result) {
     min-height: 0;
     margin-top: 12px;
-    font-size: 10px;
+    font-size: 13px;
   }
 }
 @media (max-width: 380px) {

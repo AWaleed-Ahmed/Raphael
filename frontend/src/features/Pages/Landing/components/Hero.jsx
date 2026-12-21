@@ -30,21 +30,21 @@ export default function Hero() {
           className={`
           hero relative min-h-[max(540px,calc(100svh-240px))] flex flex-col items-center justify-center text-center p-[48px_0_54px]
           max-[767.01px]:min-h-145 max-[767.01px]:p-[50px_0_42px] max-[767.01px]:justify-start
-          max-[767.01px]:[&_.button]:text-[12px] wrap w-[min(1280px,calc(100%-112px))]
+          max-[767.01px]:[&_.button]:text-[15px] wrap w-[min(1480px,calc(100%-112px))]
           max-[1100.01px]:w-[calc(100%-64px)] max-[767.01px]:w-[calc(100%-40px)] mx-auto
         `}
           aria-labelledby="hero-title"
         >
           <div
             className={`
-          hero-copy max-w-[650px] flex flex-col items-center [&_>_.eyebrow]:flex
+          hero-copy max-w-[860px] flex flex-col items-center [&_>_.eyebrow]:flex
           [&_>_.eyebrow]:items-center [&_>_.eyebrow]:justify-center [&_>_.eyebrow]:gap-[10px]
           max-[1100.01px]:max-w-155 max-[767.01px]:[&_>_.eyebrow]:text-[9px]
         `}
           >
             <h1
               id="hero-title"
-              className="text-[clamp(52px,5.2vw,76px)] leading-[1.09] tracking-[-0.032em] mt-[18px] mb-[25px] max-[1100.01px]:text-[clamp(54px,6.2vw,68px)] max-[767.01px]:text-[clamp(42px,10.8vw,64px)] max-[767.01px]:leading-[1.13] max-[767.01px]:mt-[17px] max-[767.01px]:mb-6"
+              className="text-[clamp(66px,6.6vw,98px)] leading-[1.07] tracking-[-0.032em] mt-[18px] mb-[30px] max-[1100.01px]:text-[clamp(58px,6.8vw,76px)] max-[767.01px]:text-[clamp(46px,11.2vw,66px)] max-[767.01px]:leading-[1.12] max-[767.01px]:mt-[17px] max-[767.01px]:mb-6"
             >
               <span className="hero-line block">
                 <span className="gsap-word inline-block">Clarity</span>
@@ -59,7 +59,7 @@ export default function Hero() {
                 <span className="gsap-word inline-block">deploy.</span>
               </span>
             </h1>
-            <p className="hero-description text-[#c3c1d1] max-w-[475px] text-[16px] leading-[1.75] max-[767.01px]:text-[15px]">
+            <p className="hero-description text-[#c3c1d1] max-w-[640px] text-[21px] leading-[1.68] max-[767.01px]:text-[17px]">
               {
                 "Raphael investigates Kubernetes failures, tests a narrow repair in isolation, and prepares a draft pull request for your team to review."
               }
@@ -67,8 +67,8 @@ export default function Hero() {
             <div className="actions flex flex-wrap items-center justify-center gap-[23px] mt-[29px] max-[767.01px]:gap-[18px]">
               <a
                 className={`
-          button inline-flex items-center justify-center gap-[22px] min-h-[46px] p-[13px_20px]
-          [border:1px_solid_transparent] rounded-[3px] bg-(--accent) text-(--night) [font:500_13px/1.4_var(--sans)]
+          button inline-flex items-center justify-center gap-[22px] min-h-[56px] p-[16px_28px]
+          [border:1px_solid_transparent] rounded-[3px] bg-(--accent) text-(--night) [font:500_18px/1.4_var(--sans)]
           [transition:background-color_180ms_ease,border-color_180ms_ease,box-shadow_180ms_ease]
           [&:hover]:bg-[#d1beff] [@media((forced-colors:_active))]:[border:1px_solid_CanvasText] button-primary
         `}
@@ -82,7 +82,7 @@ export default function Hero() {
               </a>
               <a
                 className={`
-          text-link inline-flex items-center gap-[10px] py-[9px] text-[12px] underline-offset-[5px]
+          text-link inline-flex items-center gap-[10px] py-[10px] text-[17px] underline-offset-[5px]
           [&:hover]:underline
         `}
                 href="#safety"
@@ -94,7 +94,7 @@ export default function Hero() {
                 />
               </a>
             </div>
-            <p className="hero-note text-[#bab6cb] text-[12px] mt-5 max-[767.01px]:text-[12px]">
+            <p className="hero-note text-[#e2dff0] text-[18px] font-medium tracking-[0.01em] mt-7 max-[767.01px]:text-[15px]">
               {"Production stays read-only. Your team decides what ships."}
             </p>
           </div>
