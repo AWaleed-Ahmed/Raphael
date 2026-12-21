@@ -483,11 +483,20 @@ function watchSampleRun() {
   playSampleRun(sample, mockDetails[sample.run_id], { onOpen: open, returnFocus: () => document.querySelector("#profile-trigger-side") });
 }
 
+function reviewPills(runs) {
+  const prs = runs.filter((run) => run.status === "success_draft_pr_ready").length;
+  const proposed = runs.filter((run) => run.status === "success_fix_proposed").length;
+  return `<div class="group-pills" aria-label="Review breakdown"><span class="group-pill success"><i aria-hidden="true"></i>${prs} Draft PR ready</span><span class="group-pill"><i aria-hidden="true"></i>${proposed} Fix proposed</span></div>`;
+}
+
 // A group's own view: its runs beside the selected run's detail, with a way back.
 function groupView(id, records, selected) {
   const meta = group(id);
-  const hasRuns = state.loading || (id === "recent" ? state.runs.length : groupRuns(id, state.runs, records).length);
-  return `<div class="view-head"><div><button type="button" class="back-button" data-open-view="overview">${symbol("arrow-left")}Back to Overview</button><h1 tabindex="-1">${meta.title}</h1><p class="lede">${meta.about}</p></div>${investigateButton()}</div>${id === "recent" ? "" : cappedNote()}
+  const runs = groupRuns(id, state.runs, records);
+  const hasRuns = state.loading || (id === "recent" ? state.runs.length : runs.length);
+  const back = id === "review" ? "" : `<button type="button" class="back-button" data-open-view="overview">${symbol("arrow-left")}Back to Overview</button>`;
+  const right = id === "review" ? reviewPills(runs) : investigateButton();
+  return `<div class="view-head"><div>${back}<h1 tabindex="-1">${meta.title}</h1><p class="lede">${meta.about}</p></div>${right}</div>${id === "recent" ? "" : cappedNote()}
     <div class="content-grid ${hasRuns ? "" : "no-detail"}"><div class="group-column">${groupSection(id, records)}</div>${hasRuns ? `<aside class="detail-card" aria-label="Run detail">${detailPanel(selected)}</aside>` : ""}</div>`;
 }
 
@@ -498,8 +507,17 @@ function groupSection(id, records) {
   // A long group stops at the cap, unless the run being read sits below it.
   const limit = id === "recent" || state.showAll || listed.findIndex((run) => run.run_id === state.selectedRunId) >= GROUP_ROWS ? Infinity : GROUP_ROWS;
   const more = listed.length > limit ? `<button type="button" class="more-button" data-action="show-all">Show all ${listed.length}</button>` : "";
-  const row = (run) => runRow(run, inIgnis(records[run.run_id]) ? `${IGNIS_MARK}In the Ignis sandbox` : "");
-  const body = id === "recent" ? recentCard(limit) : id === "safety" ? safetyCard(records, limit) : `<div class="runs-card">${runs.length ? runs.slice(0, limit).map(row).join("") : emptyRuns(state.loading ? "Loading runs…" : meta.empty)}</div>`;
+  const rowNote = (run) => {
+    const record = records[run.run_id];
+    if (id === "review") {
+      const delivery = record && deliveries([run], { [run.run_id]: record })[0];
+      if (delivery) return esc(deliveryNote(delivery));
+      return run.status === "success_draft_pr_ready" ? "Draft pull request ready" : "Proposed fix waiting for review";
+    }
+    return inIgnis(record) ? `${IGNIS_MARK}In the Ignis sandbox` : "";
+  };
+  const emptyHint = id === "review" ? "Validated fixes and draft pull requests appear here once Raphael finishes checking them." : "";
+  const body = id === "recent" ? recentCard(limit) : id === "safety" ? safetyCard(records, limit) : `<div class="runs-card">${runs.length ? runs.slice(0, limit).map((run) => runRow(run, rowNote(run))).join("") : emptyRuns(state.loading ? "Loading runs…" : meta.empty, state.loading ? "" : emptyHint)}</div>`;
   return `<section class="group-section" data-group="${id}" aria-label="${meta.title}">${body}${more}</section>`;
 }
 
