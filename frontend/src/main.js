@@ -381,7 +381,8 @@ function liveStateView(view, records, selected) {
   if (state.demoMode || state.noInstallation || view === "integrations" || view === "setup" || view === "settings" || state.loading) return "";
   if (state.runs.length) return state.loadError ? staleNote(state.loadError) + pageView(view, records, selected) : "";
   if (state.loadError) return loadErrorCard({ message: state.loadError, refreshIcon: icon("refresh") });
-  return state.me || !PROXIED ? noRunsCard({ appSlug: APP_SLUG, externalIcon: icon("external"), connectHref: setupLive() && setupModel().needed ? "#setup" : "#integrations" }) : "";
+  const model = setupLive() ? setupModel() : null;
+  return state.me || !PROXIED ? noRunsCard({ appSlug: APP_SLUG, externalIcon: icon("external"), connectHref: model?.needed ? "#setup" : "#integrations", ignisConnected: Boolean(model?.polled), appInstalled: Boolean(model?.hasTenant) }) : "";
 }
 
 function pageView(view, records, selected) {

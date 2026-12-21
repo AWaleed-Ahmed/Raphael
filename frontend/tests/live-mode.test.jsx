@@ -44,6 +44,18 @@ test("error card has a retry; empty card points at Ignis and the GitHub App", ()
   assert.match(staleNote("x"), /out of date/);
 });
 
+test("the empty state stops asking for what is already done", () => {
+  const ready = noRunsCard({ appSlug: "raphael-app", ignisConnected: true, appInstalled: true });
+  assert.match(ready, /Ignis is connected/);
+  assert.match(ready, /Everything is set up/);
+  assert.doesNotMatch(ready, /Connect Ignis/);
+  assert.doesNotMatch(ready, /installations\/new/);
+  assert.doesNotMatch(ready, /install-actions/);
+  const appOnly = noRunsCard({ appSlug: "raphael-app", appInstalled: true });
+  assert.match(appOnly, /Connect Ignis/);
+  assert.doesNotMatch(appOnly, /installations\/new/);
+});
+
 test("the profile menu offers the sample run only when it is wired (demo)", () => {
   const icons = { profile: "", usage: "", personalize: "", settings: "", help: "", logOut: "" };
   const user = { initials: "A", name: "a", role: "r", session: "" };

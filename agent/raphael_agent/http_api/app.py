@@ -116,7 +116,16 @@ async def health(_: Request) -> JSONResponse:
         return JSONResponse(
             {"ok": False, "service": "raphael-agent", "problems": problems}, status_code=503
         )
-    return JSONResponse({"ok": True, "service": "raphael-agent", "phase": "phase6-dual-path"})
+    body = {"ok": True, "service": "raphael-agent", "phase": "phase6-dual-path"}
+    # In the combined core (run.py, api/index.py) this route shadows dispatch's /health,
+    # and Ignis reads contracts_version from it for its contract handshake.
+    try:
+        from raphael_dispatch.protocol import get_schemas
+    except ImportError:
+        pass
+    else:
+        body["contracts_version"] = get_schemas().version
+    return JSONResponse(body)
 
 
 async def metrics(request: Request) -> JSONResponse:
