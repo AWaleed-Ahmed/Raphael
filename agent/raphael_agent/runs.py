@@ -360,6 +360,16 @@ def create_run(
     if replay is not None:
         return replay
 
+    from raphael_agent.ingest.dispatch_bridge import bridge_enabled
+
+    if not body.get("sandbox_mode") and bridge_enabled():
+        # Connector deployments: a manual diagnostic runs exactly like a webhook-
+        # triggered one, as a dispatch job the customer's Ignis connector executes.
+        result = _create_via_dispatch(body, action_id=action_id, ownership=ownership)
+        validate_agent("run_create_response.json", result)
+        _record_result(store, action_id=scoped_action_id, fingerprint=fingerprint, kind="create", result=result)
+        return result
+
     sandbox_mode = body.get("sandbox_mode") or os.environ.get(
         "RAPHAEL_AGENT_SANDBOX_MODE", "skipped"
     )
@@ -433,6 +443,42 @@ def create_run(
         result=result,
     )
     return result
+
+
+def _create_via_dispatch(
+    body: dict[str, Any], *, action_id: str, ownership: dict[str, str] | None
+) -> dict[str, Any]:
+    """Submit a manual diagnostic to dispatch; the connector job is the run."""
+    from raphael_agent.ingest.dispatch_bridge import submit_to_dispatch
+
+    repository = dict(body["repository"])
+    repository.setdefault(
+        "clone_url", f"https://github.com/{repository['owner']}/{repository['name']}.git"
+    )
+    manifests = body.get("manifests") if isinstance(body.get("manifests"), dict) else {}
+    path = str(manifests.get("path") or "").strip()
+    seed: dict[str, Any] = {
+        "repository": repository,
+        "commit_sha": body["commit_sha"],
+        "correlation": {"deployment_config_path": path} if path else {},
+        **(ownership or {}),
+    }
+    if body.get("tenant_id") and not (ownership or {}).get("tenant_id"):
+        seed["tenant_id"] = body["tenant_id"]
+    submitted = submit_to_dispatch(seed, {})
+    if not submitted.get("submitted"):
+        raise RunApiError(
+            "dispatch_unavailable",
+            str(submitted.get("reason") or "the job could not be queued for a connector"),
+            status=503,
+        )
+    return {
+        "run_id": submitted["dispatch_job_id"],
+        "status": "pending",
+        "action_id": action_id,
+        "idempotent_replay": False,
+        "message": "queued for your Ignis connector",
+    }
 
 
 def _seed_from_parent(parent: dict[str, Any], *, sandbox_mode: str) -> dict[str, Any]:

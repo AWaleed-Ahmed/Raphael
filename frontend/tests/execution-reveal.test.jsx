@@ -9,6 +9,8 @@ const dom = new JSDOM("<!doctype html><html><body></body></html>", {
 Object.assign(globalThis, {
   React, window: dom.window, document: dom.window.document,
   HTMLElement: dom.window.HTMLElement,
+  Element: dom.window.Element,
+  Node: dom.window.Node,
   getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
   requestAnimationFrame: dom.window.requestAnimationFrame.bind(dom.window),
   cancelAnimationFrame: dom.window.cancelAnimationFrame.bind(dom.window),
@@ -20,6 +22,7 @@ globalThis.IntersectionObserver = class {
   observe() {}
   disconnect() {}
 };
+dom.window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
 globalThis.ResizeObserver = class { observe() {} disconnect() {} };
 dom.window.SVGElement.prototype.getTotalLength = () => 310;
 dom.window.HTMLElement.prototype.getBoundingClientRect = function () {
@@ -31,6 +34,7 @@ dom.window.HTMLElement.prototype.getBoundingClientRect = function () {
 };
 const { render, cleanup } = await import("@testing-library/react");
 const { default: gsap } = await import("gsap");
+const { ScrollTrigger } = await import("gsap/ScrollTrigger");
 const { useExecutionReveal, roundedRoute, executionRoute } = await import("../src/features/Pages/Landing/hooks/useExecutionReveal.js");
 
 const nodes = [
@@ -90,7 +94,7 @@ function Board({ reduced = false }) {
   </div>;
 }
 
-test("execution boxes wait for line arrival; offscreen playback pauses and reduced motion restores the full diagram", () => {
+test("execution boxes wait for line arrival; timeline pins and scrubs with scroll; reduced motion restores the full diagram", () => {
   try {
     const view = render(<Board />);
     const board = view.container.querySelector("[data-execution-board]");
@@ -102,24 +106,26 @@ test("execution boxes wait for line arrival; offscreen playback pauses and reduc
     const lineTween = gsap.getTweensOf(incoming)[0];
     const timeline = lineTween.parent;
     const arrival = lineTween.startTime() + lineTween.duration();
-    assert.equal(timeline.paused(), true);
+    assert.ok(timeline.scrollTrigger);
+    assert.equal(timeline.scrollTrigger.vars.pin, true);
+    assert.equal(timeline.scrollTrigger.vars.scrub, 1.6);
     assert.equal(destination.style.opacity, "0");
     assert.equal(Number(frame.getAttribute("stroke-dashoffset")), 1);
     assert.equal(Number(frame.getAttribute("width")), 138);
 
-    timeline.time(arrival - 0.05, true);
+    timeline.time(arrival - 0.05, false);
     assert.equal(destination.style.opacity, "0");
     assert.ok(Number(incoming.getAttribute("stroke-dashoffset")) > 0);
-    timeline.time(arrival + 0.2, true);
+    timeline.time(arrival + 0.2, false);
     assert.ok(Number(destination.style.opacity) > 0);
     assert.equal(Number(incoming.getAttribute("stroke-dashoffset")), 0);
     assert.ok(Number(frame.getAttribute("stroke-dashoffset")) < 1);
     assert.ok(Number(frame.getAttribute("stroke-dashoffset")) > 0);
-
-    visibility.callback([{ target: board, isIntersecting: true }]);
-    assert.equal(timeline.paused(), false);
-    visibility.callback([{ target: board, isIntersecting: false }]);
-    assert.equal(timeline.paused(), true);
+    assert.equal(board.querySelector('[data-execution-group="execution"]').dataset.phaseState, "active");
+    // Scrubbing back to start resets state deterministically.
+    timeline.time(0, false);
+    assert.equal(board.querySelector('[data-execution-group="signals"]').dataset.phaseState, "active");
+    assert.equal(board.querySelector('[data-execution-group="execution"]').dataset.phaseState, undefined);
 
     view.rerender(<Board reduced />);
     assert.equal(destination.style.opacity, "");
@@ -129,6 +135,8 @@ test("execution boxes wait for line arrival; offscreen playback pauses and reduc
     assert.equal(Number(frame.getAttribute("stroke-dashoffset") || 0), 0);
   } finally {
     cleanup();
+    ScrollTrigger.killAll();
+    ScrollTrigger.disable();
     gsap.ticker.sleep();
     dom.window.close();
   }

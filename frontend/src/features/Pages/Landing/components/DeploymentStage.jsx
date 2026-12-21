@@ -1,4 +1,4 @@
-﻿import { BrandMark, Icon, IgnisMark } from "../../../../components/Brand";
+import { BrandMark, Icon, IgnisMark } from "../../../../components/Brand";
 import styles from "./DeploymentStage.module.css";
 import { useId } from "react";
 
@@ -69,9 +69,9 @@ export default function DeploymentStage() {
       <div className={styles.baseline}>
         <div
           className={`
-          hero-baseline flex gap-[34px] pt-5 [border-top:1px_solid_#d0c8f526] text-[#bcb7cf] text-[11px]
-          [&_span]:flex [&_span]:items-center [&_span]:gap-2 [&_.icon]:w-[15px] [&_.icon]:h-[15px]
-          [&_.icon]:basis-[15px] [&_.icon]:text-[#cbb8f5] max-[767.01px]:flex-col max-[767.01px]:gap-3
+          hero-baseline flex gap-[34px] pt-5 [border-top:1px_solid_#d0c8f526] text-[#d6d1e6] text-[16px]
+          [&_span]:flex [&_span]:items-center [&_span]:gap-2.5 [&_.icon]:w-[18px] [&_.icon]:h-[18px]
+          [&_.icon]:basis-[18px] [&_.icon]:text-[#cbb8f5] max-[767.01px]:flex-col max-[767.01px]:gap-3
           max-[767.01px]:pt-[18px]
         `}
         >
@@ -98,9 +98,9 @@ export default function DeploymentStage() {
           </span>
         </div>
       </div>
-      <div className={styles.surface}>
+      <div className={styles.surface} data-execution-surface>
         <div className={styles.heading}>
-          <div><p className={styles.eyebrow}>03 / Under the hood</p><h2 id="deployment-stage-title">How the pieces connect.</h2><p className={styles.intro}>Trace the inputs, the sandbox boundary, and the artifacts passed between components.</p></div>
+          <div><p className={styles.eyebrow}><span className={styles.eyebrowNumber}>03</span><span>Under the hood</span></p><h2 id="deployment-stage-title">How the pieces connect.</h2><p className={styles.intro}>Trace the inputs, the sandbox boundary, and the artifacts passed between components.</p></div>
           <div className={styles.context}><span>Illustrative run / RPH-0482</span><strong>payments-api</strong><span>Source revision / a81f2c</span></div>
         </div>
         <div className={styles.board} data-execution-board>

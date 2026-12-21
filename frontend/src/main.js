@@ -383,7 +383,8 @@ function liveStateView(view, records, selected) {
   if (state.runs.length) return state.loadError ? staleNote(state.loadError) + pageView(view, records, selected) : "";
   if (state.loadError) return loadErrorCard({ message: state.loadError, refreshIcon: icon("refresh") });
   if (view === "overview" && (state.me || !PROXIED)) {
-    return noRunsBanner({ appSlug: APP_SLUG, externalIcon: icon("external"), connectHref: setupLive() && setupModel().needed ? "#setup" : "#integrations" }) + overviewView(records);
+    const model = setupLive() ? setupModel() : null;
+    return noRunsBanner({ appSlug: APP_SLUG, externalIcon: icon("external"), connectHref: model?.needed ? "#setup" : "#integrations", ignisConnected: Boolean(model?.polled), appInstalled: Boolean(model?.hasTenant) }) + overviewView(records);
   }
   return "";
 }

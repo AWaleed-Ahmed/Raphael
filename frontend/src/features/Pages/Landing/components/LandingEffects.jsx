@@ -32,7 +32,9 @@ export default function LandingEffects() {
       const current = chapters
         .filter((section) => section.getBoundingClientRect().top <= 160)
         .at(-1);
-      const scrolled = window.scrollY > 30;
+      const scrolled = previousScrolled
+        ? window.scrollY > 12
+        : window.scrollY > 48;
       const y = Math.min(
         window.innerHeight - 1,
         header.getBoundingClientRect().bottom + 8,
@@ -74,11 +76,19 @@ export default function LandingEffects() {
       if (event.target.closest('a[href="#boundaries"]'))
         document.querySelector("#boundaries").open = true;
     }
+    function onSpotlightMove(event) {
+      const card = event.target.closest?.(".spotlight-card, .handoff-draft");
+      if (!card) return;
+      const rect = card.getBoundingClientRect();
+      card.style.setProperty("--spot-x", `${event.clientX - rect.left}px`);
+      card.style.setProperty("--spot-y", `${event.clientY - rect.top}px`);
+    }
     window.addEventListener("scroll", schedule, { passive: true });
     window.addEventListener("resize", schedule);
     window.addEventListener("hashchange", revealBoundary);
     document.addEventListener("toggle", schedule, true);
     document.addEventListener("click", onBoundaryClick);
+    document.addEventListener("pointermove", onSpotlightMove, { passive: true });
     const observer = new ResizeObserver(schedule);
     observer.observe(document.body);
     revealBoundary();
@@ -91,6 +101,7 @@ export default function LandingEffects() {
       window.removeEventListener("hashchange", revealBoundary);
       document.removeEventListener("toggle", schedule, true);
       document.removeEventListener("click", onBoundaryClick);
+      document.removeEventListener("pointermove", onSpotlightMove);
     };
   }, []);
 
@@ -160,6 +171,7 @@ export default function LandingEffects() {
       });
     });
     const cleanups = [];
+    const controllers = new Map();
     document.querySelectorAll("details").forEach((details) => {
       const summary = details.querySelector("summary");
       let animation;
@@ -173,10 +185,9 @@ export default function LandingEffects() {
         // change its start position, so measure again after the height settles.
         if (!disposed && details.closest(".handoff-section")) ScrollTrigger.refresh(true);
       }
-      function onClick(event) {
-        event.preventDefault();
+      function animateTo(nextExpanded) {
         const start = details.getBoundingClientRect().height;
-        expanded = animation ? !expanded : !details.open;
+        expanded = nextExpanded;
         animation?.cancel();
         details.open = true;
         const end = expanded
@@ -190,9 +201,24 @@ export default function LandingEffects() {
         );
         animation.onfinish = settle;
       }
+      function onClick(event) {
+        event.preventDefault();
+        const nextExpanded = animation ? !expanded : !details.open;
+        if (nextExpanded) {
+          controllers.forEach((controller, sibling) => {
+            if (sibling !== details) controller.close();
+          });
+        }
+        animateTo(nextExpanded);
+      }
       const resize = () => {
         if (animation) settle();
       };
+      controllers.set(details, {
+        close: () => {
+          if (expanded || details.open) animateTo(false);
+        },
+      });
       summary.addEventListener("click", onClick);
       window.addEventListener("resize", resize, { passive: true });
       cleanups.push(() => {
