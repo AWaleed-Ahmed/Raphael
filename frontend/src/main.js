@@ -487,7 +487,8 @@ function watchSampleRun() {
 function groupView(id, records, selected) {
   const meta = group(id);
   const hasRuns = state.loading || (id === "recent" ? state.runs.length : groupRuns(id, state.runs, records).length);
-  return `<div class="view-head"><div><button type="button" class="back-button" data-open-view="overview">${symbol("arrow-left")}Back to Overview</button><h1 tabindex="-1">${meta.title}</h1><p class="lede">${meta.about}</p></div>${investigateButton()}</div>${id === "recent" ? "" : cappedNote()}
+  const back = id === "recent" ? "" : `<button type="button" class="back-button" data-open-view="overview">${symbol("arrow-left")}Back to Overview</button>`;
+  return `<div class="view-head"><div>${back}<h1 tabindex="-1">${meta.title}</h1><p class="lede">${meta.about}</p></div>${investigateButton()}</div>${id === "recent" ? "" : cappedNote()}
     <div class="content-grid ${hasRuns ? "" : "no-detail"}"><div class="group-column">${groupSection(id, records)}</div>${hasRuns ? `<aside class="detail-card" aria-label="Run detail">${detailPanel(selected)}</aside>` : ""}</div>`;
 }
 
@@ -518,7 +519,7 @@ function recentCard(limit) {
   const body = recent.loading ? emptyRuns("Loading runs…")
     : recent.error ? `<div class="empty-state" role="alert"><strong>Couldn’t load these runs</strong><span>${esc(recent.error)}</span><button type="button" class="outline-button small" data-action="apply-run-filters">${icon("refresh")} Try again</button></div>`
     : runs.length ? runs.map((run) => runRow(run)).join("")
-    : `<div class="empty-state"><div>${icon("search")}</div><strong>${filtered || searching ? "No matching runs" : "No runs yet"}</strong><span>${filtered || searching ? "Try a different search or filter." : "Runs appear here once a deploy fails."}</span></div>`;
+    : `<div class="empty-state"><div>${icon("search")}</div><strong>${filtered || searching ? "No matching runs" : "No runs yet"}</strong><span>${filtered || searching ? "Try widening the repository, status, or search filters." : "Runs appear here as soon as a deploy fails on a watched repository."}</span></div>`;
   const more = cursor && !recent.loading && !recent.error ? `<button type="button" class="outline-button small" data-action="load-more" ${recent.loadingMore ? "disabled" : ""}>${recent.loadingMore ? "Loading…" : "Load more runs"}</button>` : "";
   const clear = filtered ? `<button type="button" class="link-button" data-action="clear-run-filters">Clear filters</button>` : "";
   return `<section class="runs-card"><div class="runs-toolbar"><div class="run-filters"><label class="filter-field">Repository<input id="run-repo" placeholder="owner/name or name" value="${esc(state.runFilters.repo)}" autocomplete="off" spellcheck="false"/></label><label class="filter-field">Status<select id="run-status">${statuses}</select></label>${clear}</div><label class="search-box">${icon("search")}<input id="run-search" placeholder="${state.demoMode ? "Search loaded runs" : "Search runs"}" aria-label="${state.demoMode ? "Search loaded runs" : "Search runs"}" value="${esc(state.query)}"/></label></div><div class="run-list">${body}</div><div class="table-footer"><span>${footerNote({ shown: runs.length, total, filtered: filtered || (searching && !state.demoMode), hasMore: Boolean(cursor), searching: searching && state.demoMode })}</span>${more}</div></section>`;

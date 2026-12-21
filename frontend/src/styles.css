@@ -1584,6 +1584,10 @@ button:disabled { opacity: 0.45; pointer-events: none; }
 .view-head ~ .content-grid { margin-top: var(--space-5); }
 .view-head + .content-grid { margin-top: 0; }
 .group-column { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-6); min-width: 0; }
+.group-section[data-group="recent"] .runs-toolbar { align-items: flex-end; padding: var(--space-3) var(--pad); }
+.group-section[data-group="recent"] .filter-field input,
+.group-section[data-group="recent"] .filter-field select,
+.group-section[data-group="recent"] .search-box { min-height: 36px; border-radius: 8px; }
 .content-grid.no-detail { grid-template-columns: minmax(0, 1fr); }
 .group-column .run-list { min-height: 0; }
 .run-note { display: flex; align-items: center; gap: var(--space-1); margin-top: var(--space-1); color: var(--muted); font-size: var(--text-xs); }
