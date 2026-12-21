@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { resolveMode, runsFailed, runsLoaded } from "../src/mode.js";
-import { loadErrorCard, noRunsCard, staleNote } from "../src/live-states.js";
+import { loadErrorCard, noRunsBanner, noRunsCard, staleNote } from "../src/live-states.js";
 import { profileMenuMarkup } from "../src/profile-menu.js";
 
 test("demo mode needs the explicit opt-in; a missing variable is not one", () => {
@@ -41,6 +41,10 @@ test("error card has a retry; empty card points at Ignis and the GitHub App", ()
   assert.match(empty, /ignis-logo-white\.png/);
   assert.match(empty, /github\.com\/apps\/raphael-app\/installations\/new/);
   assert.doesNotMatch(noRunsCard(), /github\.com\/apps/);
+  const banner = noRunsBanner({ appSlug: "raphael-app" });
+  assert.match(banner, /No runs yet/);
+  assert.match(banner, /href="#integrations"/);
+  assert.match(banner, /github\.com\/apps\/raphael-app\/installations\/new/);
   assert.match(staleNote("x"), /out of date/);
 });
 
