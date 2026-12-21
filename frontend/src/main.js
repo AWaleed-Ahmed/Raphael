@@ -483,11 +483,19 @@ function watchSampleRun() {
   playSampleRun(sample, mockDetails[sample.run_id], { onOpen: open, returnFocus: () => document.querySelector("#profile-trigger-side") });
 }
 
+function safetyPills(records) {
+  const facts = deliveryFacts(state.runs, records, publishModes());
+  if (facts.live == null && facts.dry == null) return "";
+  return `<div class="group-pills" aria-label="Delivery breakdown"><span class="group-pill success"><i aria-hidden="true"></i>${facts.live ?? 0} Live</span><span class="group-pill"><i aria-hidden="true"></i>${facts.dry ?? 0} Dry run</span></div>`;
+}
+
 // A group's own view: its runs beside the selected run's detail, with a way back.
 function groupView(id, records, selected) {
   const meta = group(id);
   const hasRuns = state.loading || (id === "recent" ? state.runs.length : groupRuns(id, state.runs, records).length);
-  return `<div class="view-head"><div><button type="button" class="back-button" data-open-view="overview">${symbol("arrow-left")}Back to Overview</button><h1 tabindex="-1">${meta.title}</h1><p class="lede">${meta.about}</p></div>${investigateButton()}</div>${id === "recent" ? "" : cappedNote()}
+  const back = id === "safety" ? "" : `<button type="button" class="back-button" data-open-view="overview">${symbol("arrow-left")}Back to Overview</button>`;
+  const right = id === "safety" ? safetyPills(records) : investigateButton();
+  return `<div class="view-head"><div>${back}<h1 tabindex="-1">${meta.title}</h1><p class="lede">${meta.about}</p></div>${right}</div>${id === "recent" ? "" : cappedNote()}
     <div class="content-grid ${hasRuns ? "" : "no-detail"}"><div class="group-column">${groupSection(id, records)}</div>${hasRuns ? `<aside class="detail-card" aria-label="Run detail">${detailPanel(selected)}</aside>` : ""}</div>`;
 }
 
@@ -527,8 +535,8 @@ function recentCard(limit) {
 function safetyCard(records, limit) {
   const facts = deliveryFacts(state.runs, records, publishModes());
   const list = deliveries(state.runs, records);
-  const fact = (name, value) => `<div><dt>${name}</dt><dd>${value == null || value === "" ? "Unavailable" : esc(value)}</dd></div>`;
-  return `<div class="runs-card"><dl class="fact-list">${fact("Live deliveries", facts.live)}${fact("Dry runs", facts.dry)}${fact("Counted from", facts.source)}</dl>${list.length ? list.slice(0, limit).map((item) => runRow(item.run, esc(deliveryNote(item)))).join("") : emptyRuns(state.loading ? "Loading runs…" : "No deliveries to show", state.demoMode || state.loading ? "" : "Open a run to load its delivery record.")}</div>`;
+  const sourceNote = facts.source && facts.source !== "All runs" ? `<p class="capped-note">Counted from ${esc(facts.source)}.</p>` : "";
+  return `<div class="runs-card">${list.length ? list.slice(0, limit).map((item) => runRow(item.run, esc(deliveryNote(item)))).join("") : emptyRuns(state.loading ? "Loading runs…" : "No deliveries recorded yet", state.demoMode || state.loading || !state.runs.length ? "" : "Open a run to load its delivery record.")}</div>${sourceNote}`;
 }
 
 // /v1/metrics counts every run; demo mode counts the sample records instead.
