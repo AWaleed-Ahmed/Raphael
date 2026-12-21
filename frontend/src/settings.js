@@ -67,21 +67,22 @@ export function deleteSummary(result) {
 const section = (id, title, lede, body) => `<section class="set-card" aria-labelledby="set-${id}"><header><h2 id="set-${id}">${title}</h2>${lede ? `<p>${lede}</p>` : ""}</header>${body}</section>`;
 const fact = (name, value) => `<div><dt>${esc(name)}</dt><dd>${value}</dd></div>`;
 
-function accountCard({ me, tenant, session }) {
-  return section("account", "Your account", "Who you are signed in as, and what you can do in this workspace.", `<dl class="set-facts">${[
-    fact("GitHub account", esc(me?.github_login || "Unknown")),
-    fact("Role here", tenant?.role ? `${esc(tenant.role.replace(/^\w/, (c) => c.toUpperCase()))}${tenant.role === "operator" ? " · can act on runs and change settings" : tenant.role === "producer" ? " · can start runs" : " · view only"}` : "No workspace"),
-    session ? fact("Session", esc(session)) : "",
-  ].join("")}</dl>`);
-}
-
-function workspaceCard({ tenants, tenantId }) {
+function accountWorkspaceCard({ me, tenant, tenants, tenantId, session, proxied }) {
   const rows = tenants || [];
   const picker = rows.length > 1
     ? `<label class="set-field">Workspace<select data-tenant-select-settings>${rows.map((item) => `<option value="${esc(item.tenant_id)}" ${item.tenant_id === tenantId ? "selected" : ""}>${esc(item.github_login)} · ${esc(item.account_type === "User" ? "Personal" : "Organization")} · ${esc(item.role)}</option>`).join("")}</select></label>`
     : "";
   const current = rows.find((item) => item.tenant_id === tenantId);
-  return section("workspace", "Workspace", rows.length > 1 ? "Everything below applies to the workspace you pick." : "Everything below applies to this workspace.", `${picker}<dl class="set-facts">${[fact("Name", esc(current?.github_login || "None")), fact("Workspace ID", `<code>${esc(tenantId || "none")}</code>`)].join("")}</dl>`);
+  const roleLabel = tenant?.role ? `${esc(tenant.role.replace(/^\w/, (c) => c.toUpperCase()))}${tenant.role === "operator" ? " · can act on runs and change settings" : tenant.role === "producer" ? " · can start runs" : " · view only"}` : "No workspace";
+  const signOut = proxied
+    ? `<form method="post" action="/auth/logout/"><button type="submit" class="outline-button small">Sign out</button></form>`
+    : `<p class="set-quiet">Connected with a token, so there is no browser session to end.</p>`;
+  return section("account", "Your account", "Account, active workspace, and session.", `${picker}<dl class="set-facts">${[
+    fact("GitHub account", esc(me?.github_login || "Unknown")),
+    fact("Workspace", `${esc(current?.github_login || "None")} <code>${esc(tenantId || "none")}</code>`),
+    fact("Role here", roleLabel),
+    session ? fact("Session", esc(session)) : "",
+  ].join("")}</dl><div class="set-card-foot">${signOut}</div>`);
 }
 
 // /v1/me carries the deployment's publish mode for every role; the go/no-go verdict (operators only) is the fallback.
@@ -96,14 +97,19 @@ function publishingCard({ safety, operator, me }) {
 }
 
 function safetyCard({ safety, operator, demo }) {
-  const body = (content) => section("safety", "Safety checks", "Read from the core’s current configuration, in plain language.", content);
+  const body = (content) => section("safety", "Safety checks", "Read from the core’s current configuration.", content);
   if (!operator) return body(`<p class="set-quiet">Only operators can read the go/no-go checks. Ask an operator of this workspace.</p>`);
   if (safety?.status === "forbidden") return body(`<p class="set-quiet">Your role can’t read the go/no-go checks. They need the operator role.</p>`);
   if (safety?.status === "error") return body(`<p class="set-quiet" role="alert">${esc(safety.message)}</p><button type="button" class="outline-button small" data-settings-reload="safety">Try again</button>`);
   const summary = verdictSummary(safety?.verdict);
   if (!summary) return body(`<p class="set-quiet" role="status">Loading the checks…</p>`);
-  const ordered = [...safety.verdict.checks].sort((a, b) => Number(a.ok) - Number(b.ok)).map(plainCheck);
-  return body(`<div class="set-verdict ${summary.go ? "go" : "nogo"}"><span>${summary.go ? "Go" : "No-go"}</span><strong>${esc(summary.headline)}</strong></div>${demo ? `<p class="set-quiet">Sample posture for the demo.</p>` : ""}<ul class="set-checks">${ordered.map((check) => `<li class="${check.ok ? "ok" : "failed"}"><span class="set-mark" role="img" aria-label="${check.ok ? "Passed" : "Needs attention"}">${check.ok ? "✓" : "!"}</span><div><strong>${esc(check.title)}</strong><p>${esc(check.note)}</p></div></li>`).join("")}</ul>`);
+  const ordered = [...safety.verdict.checks].map(plainCheck);
+  const failed = ordered.filter((check) => !check.ok);
+  const passed = ordered.filter((check) => check.ok);
+  const item = (check) => `<li class="${check.ok ? "ok" : "failed"}"><span class="set-mark" role="img" aria-label="${check.ok ? "Passed" : "Needs attention"}">${check.ok ? "✓" : "!"}</span><div><strong>${esc(check.title)}</strong><p>${esc(check.note)}</p></div></li>`;
+  const failedList = failed.length ? `<ul class="set-checks">${failed.map(item).join("")}</ul>` : "";
+  const passedList = passed.length ? `<details class="set-how"><summary>Show ${passed.length} passing check${passed.length === 1 ? "" : "s"}</summary><ul class="set-checks">${passed.map(item).join("")}</ul></details>` : "";
+  return body(`<div class="set-verdict ${summary.go ? "go" : "nogo"}"><span>${summary.go ? "Go" : "No-go"}</span><strong>${esc(summary.headline)}</strong></div>${demo ? `<p class="set-quiet">Sample posture for the demo.</p>` : ""}${failedList}${passedList}`);
 }
 
 function webhookCard({ token, operator }) {
@@ -121,14 +127,9 @@ function dangerCard({ tenantId, tenant, operator, deleting }) {
   return body(`<form class="set-delete" data-settings-delete><label class="set-field"><span>Type <code>${esc(tenantId)}</code> to confirm${tenant?.github_login ? ` (${esc(tenant.github_login)})` : ""}</span><input type="text" autocomplete="off" spellcheck="false" data-delete-confirm value="${esc(state.typed || "")}" ${state.busy ? "disabled" : ""}></label><button type="submit" class="outline-button danger" data-delete-submit ${deleteReady(state.typed, tenantId) && !state.busy ? "" : "disabled"}>${state.busy ? "Deleting…" : "Delete this workspace’s data"}</button></form>${state.error ? `<p class="set-error" role="alert">${esc(state.error)}</p>` : ""}<p class="set-quiet">This can’t be undone. You are signed out afterwards.</p>`);
 }
 
-function signOutCard({ proxied }) {
-  const control = proxied ? `<form method="post" action="/auth/logout/"><button type="submit" class="outline-button">Sign out</button></form>` : `<p class="set-quiet">This console connects with a token you set up, so there is no session to end.</p>`;
-  return section("signout", "Sign out", "Ends this browser’s session. Your workspace and its runs stay as they are.", control);
-}
-
 export function settingsView(context) {
   const { operator, demo } = context;
-  return `<div class="view-head"><div><h1 tabindex="-1">Settings</h1><p class="lede">Your account, how Raphael delivers fixes, and the controls around your data.</p></div></div><div class="set-grid">${accountCard(context)}${workspaceCard(context)}${publishingCard(context)}${safetyCard({ ...context, operator, demo })}${webhookCard(context)}${dangerCard(context)}${signOutCard(context)}</div>`;
+  return `<div class="view-head"><div><h1 tabindex="-1">Settings</h1><p class="lede">Your account, how Raphael delivers fixes, and workspace controls.</p></div></div><div class="set-grid">${accountWorkspaceCard(context)}${publishingCard(context)}${safetyCard({ ...context, operator, demo })}${webhookCard(context)}${dangerCard(context)}</div>`;
 }
 
 // Demo posture for VITE_RAPHAEL_DEMO builds: dry run with one failing check so every state shows.
