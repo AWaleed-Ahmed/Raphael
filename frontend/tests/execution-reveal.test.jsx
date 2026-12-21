@@ -34,6 +34,7 @@ dom.window.HTMLElement.prototype.getBoundingClientRect = function () {
 };
 const { render, cleanup } = await import("@testing-library/react");
 const { default: gsap } = await import("gsap");
+const { ScrollTrigger } = await import("gsap/ScrollTrigger");
 const { useExecutionReveal, roundedRoute, executionRoute } = await import("../src/features/Pages/Landing/hooks/useExecutionReveal.js");
 
 const nodes = [
@@ -134,6 +135,8 @@ test("execution boxes wait for line arrival; timeline pins and scrubs with scrol
     assert.equal(Number(frame.getAttribute("stroke-dashoffset") || 0), 0);
   } finally {
     cleanup();
+    ScrollTrigger.killAll();
+    ScrollTrigger.disable();
     gsap.ticker.sleep();
     dom.window.close();
   }
