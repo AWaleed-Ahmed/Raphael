@@ -4,15 +4,16 @@ import { renderRunSections } from "./run-detail-sections.js";
 import "./run-detail.css";
 import { createTooltips, loadCollapsed, saveCollapsed } from "./sidebar.js";
 import { createProfileMenu, demoMetrics } from "./profile-menu.js";
-import { feedMarkup, listsMarkup, LISTS, LIST_ROWS, storyFeed, GROUPS, deliveries, deliveryFacts, deliveryNote, group, groupRuns, groupCounts, groupIcon, groupPills, inIgnis, parseView, reviewNote, shortCount, stageName, symbol, viewHash } from "./overview.js";
+import { feedMarkup, listsMarkup, LISTS, LIST_ROWS, nothingNeedsYou, storyFeed, GROUPS, deliveries, deliveryFacts, deliveryNote, group, groupRuns, groupCounts, groupIcon, groupPills, inIgnis, parseView, reviewNote, shortCount, stageName, symbol, viewHash } from "./overview.js";
 import { autoRange, demoHistory, healthBody, healthCard, healthSeries, mountHealth, RANGES } from "./deploy-health.js";
 import { playSampleRun } from "./sample-run.js";
 import { createIntegrations } from "./integrations.js";
 import "./integrations.css";
 import "./settings.css";
-import { deriveSetup, helmCommand, setupView } from "./onboarding.js";
+import { deriveSetup, helmCommand, installationSettingsUrl, setupView } from "./onboarding.js";
 import "./onboarding.css";
 import { loadErrorCard, noRunsBanner, staleNote } from "./live-states.js";
+import { deriveWatch, watchMarkup } from "./watch-state.js";
 import { resolveMode, runsFailed, runsLoaded } from "./mode.js";
 import { DEMO_IDENTITY, TENANT_KEY, applyTenantSwitch, identityView, pickTenant, roleAllows, userInitials } from "./session.js";
 import { actionBarMarkup, actionErrorMessage, actionSuccessMessage, copyText, deliveryPatch, dryRunNoticeMarkup, NO_FIX_NOTE, parseRetryAfter } from "./run-actions.js";
@@ -366,6 +367,7 @@ function metrics() {
 
 let renderedView = viewOf(window.location.hash);
 let renderedDetail = null;
+let renderedWatch = "";
 
 const GROUP_ROWS = 20;
 // Group pages have no back button, so the way back to Overview is this crumb (the only one phones keep).
@@ -384,6 +386,8 @@ function liveStateView(view, records, selected) {
   if (state.demoMode || state.noInstallation || view === "integrations" || view === "setup" || view === "settings" || state.loading) return "";
   if (state.runs.length) return state.loadError ? staleNote(state.loadError) + pageView(view, records, selected) : "";
   if (state.loadError) return loadErrorCard({ message: state.loadError, refreshIcon: icon("refresh") });
+  const watch = watchState();
+  if (watch) return watchMarkup(watch, { ago: relativeDate, actions: watchActions(watch), entering: view === renderedView && watch.kind !== renderedWatch });
   if (view === "overview" && (state.me || !PROXIED)) {
     const model = setupLive() ? setupModel() : null;
     return noRunsBanner({ appSlug: APP_SLUG, externalIcon: icon("external"), connectHref: model?.needed ? "#setup" : "#integrations", ignisConnected: Boolean(model?.polled), appInstalled: Boolean(model?.hasTenant) }) + overviewView(records);
@@ -454,15 +458,16 @@ function loadRecords(wanted) {
 }
 
 function overviewView(records) {
+  const calm = nothingNeedsYou({ runs: state.runs, capped: isCapped(), stale: Boolean(state.loadError) });
   const waiting = state.loading && !state.runs.length;
   const pending = loadOverviewRecords(records);
   // Only the first load holds History back; a refresh keeps what is already there.
   if (!state.runs.length) state.historyShown = false;
   const historyLoading = waiting || (pending && !state.historyShown);
   if (!historyLoading && state.runs.length) state.historyShown = true;
-  return `<div class="welcome-row"><div><h1 tabindex="-1">Good morning${state.me ? `, ${esc(state.me.github_login)}` : ""}</h1><p class="lede">Here’s what Raphael is watching across your deployments.</p></div>${investigateButton()}</div>
+  return `<div class="welcome-row"><div><h1 tabindex="-1">Good morning${state.me ? `, ${esc(state.me.github_login)}` : ""}</h1><p class="lede">${calm ? "Nothing needs you right now." : "Here’s what Raphael is watching across your deployments."}</p></div>${investigateButton()}</div>
     ${metricsStrip({ ...metricsSource(), loading: state.loading || state.metricsLoading })}
-    <div class="ov-grid"><div class="ov-main">${healthCard({ ...healthData(), tableOpen: state.chartTable })}${listsMarkup({ runs: state.runs, records, loading: state.loading, ago: relativeDate })}${cappedNote()}</div>
+    <div class="ov-grid"><div class="ov-main">${healthCard({ ...healthData(), tableOpen: state.chartTable })}${listsMarkup({ runs: state.runs, records, loading: state.loading, calm, ago: relativeDate })}${cappedNote()}</div>
     <aside class="ov-rail" aria-labelledby="history-title"><header class="ov-rail-head"><h2 id="history-title">History</h2><button type="button" class="ov-all" data-open-view="recent">View all →</button></header>${feedMarkup(historyLoading ? [] : storyFeed(state.runs, records), { runs: state.runs, loading: historyLoading })}</aside></div>`;
 }
 
@@ -560,7 +565,7 @@ function safetyCard(records, limit) {
 const publishModes = () => (state.demoMode ? null : state.metrics?.publish_modes || null);
 const isCapped = () => !state.demoMode && state.runs.length >= 100;
 const cappedNote = () => (isCapped() ? `<p class="capped-note">Counts cover the 100 most recent runs.</p>` : "");
-const investigateButton = () => `<button class="primary-button" data-action="new-run" ${hasRole("producer") ? "" : `disabled title="Starting an investigation needs the producer or operator role"`}>${icon("plus")} Investigate a deploy</button>`;
+const investigateButton = (classes = "primary-button") => `<button class="${classes}" data-action="new-run" ${hasRole("producer") ? "" : `disabled title="Starting an investigation needs the producer or operator role"`}>${icon("plus")} Investigate a deploy</button>`;
 
 
 // Pointer clicks animate the new view in; keyboard and browser history switch at once.
@@ -581,7 +586,7 @@ window.addEventListener("hashchange", () => {
   render();
   state.animateView = false;
   document.querySelector(".main-content").scrollTop = 0;
-  const target = fromNav ? document.querySelector(`.nav [data-open-view="${next}"]`) : document.querySelector(".view-head h1, .welcome-row h1");
+  const target = fromNav ? document.querySelector(`.nav [data-open-view="${next}"]`) : document.querySelector(".view-head h1, .welcome-row h1, .watch h1");
   target?.focus({ preventScroll: true });
   // Opened for one run: on one column its detail is below the list, so bring it up.
   if (state.revealRun && window.matchMedia("(max-width: 1100px)").matches) document.querySelector(".detail-card")?.scrollIntoView({ block: "start" });
@@ -636,6 +641,7 @@ function render() {
   `;
   for (const [selector, top] of scrolled) { const node = document.querySelector(selector); if (node) node.scrollTop = top; }
   renderedView = view;
+  renderedWatch = document.querySelector("[data-watch]")?.dataset.watch || "";
   renderedDetail = state.selectedRunId;
   // The page scrolls inside <main>; keep it focused so arrow and page keys still work.
   if (document.activeElement === document.body) document.querySelector(".main-content").focus({ preventScroll: true });
@@ -644,6 +650,7 @@ function render() {
   if (view === "settings") { bindSettings(); ensureSettings(); }
   if (view === "integrations") { integrations.bind(document.querySelector(".main-content")); integrations.ensureLoaded(); }
   if (setupShown()) { bindSetup(document.querySelector(".main-content")); if (setupLive()) ensureRepositories(); }
+  if (renderedWatch) ensureRepositories();
   if (view !== "integrations" && !DEMO && PROXIED && state.tenantId) integrations.ensureLoaded();
   offerSetup();
   mountChart();
@@ -679,7 +686,8 @@ async function loadMetrics() {
   catch (error) { state.metricsError = error.message || "request failed"; }
   state.metricsLoading = false;
   profileMenu.refresh();
-  if (["overview", "safety"].includes(state.view)) render();
+  if (state.view === "overview") repaintOverview();
+  else if (state.view === "safety") render();
 }
 
 // Live mode: the list rows are summaries, so fetch the full record for the
@@ -791,7 +799,8 @@ async function handleAction(action, runId) {
   if (action === "apply-run-filters") return applyRunFilters("#run-repo");
   if (action === "clear-run-filters") { state.runFilters = { repo: "", status: "" }; return applyRunFilters("#run-repo"); }
   if (action === "reload-metrics") { await loadMetrics(); return render(); }
-  if (action === "refresh") { if (state.view === "integrations") integrations.load(); return loadRuns(); }
+  if (action === "refresh") { if (state.view === "integrations") integrations.load(); return refreshRuns(); }
+  if (action === "check-ignis") { integrations.load(); repaintOverview(); return document.querySelector("#watch-title")?.focus({ preventScroll: true }); }
   if (action === "show-all") { const shown = document.querySelectorAll(".group-section .run-row").length; state.showAll = true; render(); document.querySelectorAll(".group-section .run-row")[shown]?.focus({ preventScroll: true }); return; }
   if (action === "reload-session") return window.location.reload();
   if (action === "check-setup") return refreshSetup();
@@ -944,6 +953,7 @@ async function ensureRepositories() {
   const mine = state.tenantId;
   try { const payload = await request("/v1/installation/repositories"); if (mine !== state.tenantId) return; repositories.items = payload.repositories || []; repositories.status = "ready"; } catch { if (mine !== state.tenantId) return; repositories.items = []; repositories.status = "error"; }
   if (setupShown()) render();
+  else if (state.view === "overview") repaintOverview();
 }
 const resetRepositories = () => { repositories.status = "idle"; repositories.items = []; repositories.tenant = ""; };
 
@@ -1001,6 +1011,7 @@ async function refreshSetup() {
     return;
   }
   if (state.view === "setup") integrations.load({ quiet: true });
+  refreshWatch();
 }
 
 // While the last step waits, ask the core for the connector list every few seconds.
@@ -1011,6 +1022,80 @@ function pollHeartbeat() {
 setup.timer = window.setInterval(pollHeartbeat, 4000);
 window.addEventListener("focus", refreshSetup);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") refreshSetup(); });
+
+// --- Overview with no runs ("All clear") -------------------------------------------
+// What the page may claim right now, or null when another view of the Overview applies.
+function watchState() {
+  if (!setupLive() || state.view !== "overview" || state.noInstallation || state.loading || state.loadError || state.runs.length || !state.me) return null;
+  const watch = deriveWatch({ model: setupModel(), connectors: integrations.state });
+  return watch.kind === "setup" ? null : watch;
+}
+
+function watchActions({ kind }) {
+  const first = {
+    quiet: `<a class="primary-button small" href="#integrations">Open Integrations</a>`,
+    unknown: `<button type="button" class="primary-button small" data-action="check-ignis">${icon("refresh")} Try again</button>`,
+    unwatched: `<a class="primary-button small" href="${esc(installationSettingsUrl(currentTenant()))}" target="_blank" rel="noreferrer">Choose repositories ${icon("external")}</a>`,
+  }[kind] || "";
+  return first + investigateButton("outline-button small");
+}
+
+// While the claim stays the same only its words change, in place: focus and open dialogs survive.
+function repaintOverview() {
+  const node = document.querySelector("[data-watch]");
+  const watch = watchState();
+  if (!node || watch?.kind !== node.dataset.watch) {
+    // A dialog being filled in outlives the change; the next check repaints the page.
+    if (node && document.querySelector("#modal-root")?.children.length) return;
+    const focused = node?.contains(document.activeElement);
+    render();
+    if (focused) document.querySelector("#watch-title")?.focus({ preventScroll: true });
+    return;
+  }
+  const next = document.createElement("template");
+  next.innerHTML = watchMarkup(watch, { ago: relativeDate });
+  const fresh = next.content.querySelectorAll("[data-watch-text]");
+  node.querySelectorAll("[data-watch-text]").forEach((part, index) => { if (part.innerHTML !== fresh[index].innerHTML) part.innerHTML = fresh[index].innerHTML; });
+}
+
+// The page is a claim about now, so while it is on screen both halves are checked every minute.
+const WATCH_REFRESH_MS = 60_000;
+const watchCheck = { at: 0, misses: 0 };
+
+async function refreshWatch() {
+  const failed = Boolean(state.loadError);
+  if (document.visibilityState !== "visible" || state.view !== "overview" || state.runs.length || state.loading) return;
+  if (!document.querySelector("[data-watch]") && !(setupLive() && state.tenantId && failed)) return;
+  // First drop a claim that expired while the tab was away, then ask.
+  if (!failed) repaintOverview();
+  if (Date.now() - watchCheck.at < WATCH_REFRESH_MS / 2) return;
+  watchCheck.at = Date.now();
+  await Promise.all([integrations.load({ quiet: true }), checkForRuns()]);
+  if (state.view === "overview" && !(failed && state.loadError)) repaintOverview();
+}
+
+// One missed answer is a blip; a second means the console no longer knows.
+async function checkForRuns() {
+  const mine = state.tenantId;
+  const current = () => mine === state.tenantId && !state.loading && !state.runs.length;
+  try {
+    const payload = await request("/v1/runs?limit=100");
+    if (!current()) return;
+    watchCheck.misses = 0;
+    runsLoaded(state, payload.runs || []);
+    state.runsCursor = payload.next_cursor || null;
+  } catch (error) {
+    if (current() && ++watchCheck.misses > 1) runsFailed(state, error);
+  }
+}
+
+// Refreshing by hand keeps this page in place instead of flashing the dashboard's skeleton.
+function refreshRuns() {
+  const watching = Boolean(document.querySelector("[data-watch]"));
+  if (watching) integrations.load({ quiet: true });
+  return loadRuns(!watching);
+}
+window.setInterval(refreshWatch, WATCH_REFRESH_MS);
 
 // The earlier, install-only screen. Superseded by the setup wizard above and kept for reference.
 function installScreen() {
@@ -1136,7 +1221,7 @@ function expireToast() {
 
 window.addEventListener("keydown", (event) => { if (event.key === "Escape") closeModal(); });
 const tooltips = createTooltips();
-const integrations = createIntegrations({ request, demo: DEMO, canOperate, workspace: () => currentTenant()?.github_login || "this workspace", rerender: () => { if (state.view === "integrations" || setupShown() || state.view === "overview") render(); }, command: ({ token }) => helmCommand({ url: setup.dispatchUrl, tenantId: currentTenant()?.tenant_id, token }) });
+const integrations = createIntegrations({ request, demo: DEMO, canOperate, workspace: () => currentTenant()?.github_login || "this workspace", rerender: () => { if (state.view === "integrations" || setupShown()) render(); else if (state.view === "overview") repaintOverview(); }, command: ({ token }) => helmCommand({ url: setup.dispatchUrl, tenantId: currentTenant()?.tenant_id, token }) });
 const profileMenu = createProfileMenu({
   user: currentUser(),
   // Logging out needs the proxy's session cookie; demo and direct-token builds have none.
