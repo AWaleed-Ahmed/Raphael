@@ -1598,6 +1598,13 @@ button:disabled { opacity: 0.45; pointer-events: none; }
 .group-pill.success { border-color: var(--verified-line); background: var(--verified-bg); color: var(--verified); }
 .group-pill.success i { background: var(--verified); }
 .group-column { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-6); min-width: 0; }
+.group-section[data-group="recent"] .runs-toolbar { padding: var(--space-3) var(--pad); }
+.group-section[data-group="recent"] .run-filters { padding: 0; }
+@media (min-width: 721px) { .group-section[data-group="recent"] .runs-toolbar { align-items: flex-end; gap: var(--space-3); } }
+@media (max-width: 720px) { .group-section[data-group="recent"] .search-box { margin-bottom: 0; } }
+.group-section[data-group="recent"] .filter-field input,
+.group-section[data-group="recent"] .filter-field select,
+.group-section[data-group="recent"] .search-box { min-height: 36px; border-radius: 8px; }
 .content-grid.no-detail { grid-template-columns: minmax(0, 1fr); }
 .group-column .run-list { min-height: 0; }
 .run-note { display: flex; align-items: center; gap: var(--space-1); margin-top: var(--space-1); color: var(--muted); font-size: var(--text-xs); }
