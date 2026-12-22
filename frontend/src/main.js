@@ -17,11 +17,12 @@ import { bindCreateRun, createRunModal } from "./create-run.js";
 import { deriveWatch, watchMarkup } from "./watch-state.js";
 import { resolveMode, runsFailed, runsLoaded } from "./mode.js";
 import { DEMO_IDENTITY, TENANT_KEY, applyTenantSwitch, identityView, pickTenant, roleAllows, userInitials } from "./session.js";
-import { actionBarMarkup, actionErrorMessage, actionSuccessMessage, copyText, deliveryPatch, dryRunNoticeMarkup, NO_FIX_NOTE, parseRetryAfter } from "./run-actions.js";
+import { actionBarMarkup, actionErrorMessage, copyText, deliveryPatch, dryRunNoticeMarkup, NO_FIX_NOTE, parseRetryAfter } from "./run-actions.js";
 import { metricsStrip } from "./metrics.js";
 import { PAGE_SIZE, STATUS_OPTIONS, appendRuns, filtersActive, footerNote, matchesFilters, runsQuery, searchRuns } from "./runs-list.js";
 import { deleteReady, deleteSummary, demoVerdict, fetchSafety, fetchWebhookToken, settingsView } from "./settings.js";
 import { groupOf } from "./overview.js";
+import { runsNews, setTabBadge } from "./tab-badge.js";
 
 const { apiBase: API_BASE, demo: DEMO } = resolveMode(import.meta.env);
 
@@ -819,9 +820,7 @@ function toastError(error, verb) { state.toast = { kind: "error", message: actio
 async function runVerb(runId, verb) {
   try {
     const response = await apiAction(runId, verb);
-    const done = actionSuccessMessage(verb, response, runId);
-    state.toast = { kind: "success", message: state.demoMode ? `Demo only: ${done}` : done };
-    await loadRuns(false, false);
+    await loadRuns(false);
     if (verb === "retry" && response?.result_run_id) showRun(response.result_run_id);
   } catch (error) { toastError(error, verb); }
 }
@@ -840,13 +839,25 @@ function showRun(runId) {
   openView(view, true);
 }
 
+// Success is said on the button that was pressed, for as long as it takes to read.
+function confirmOn(selector, text) {
+  const button = document.querySelector(selector);
+  if (!button || button.dataset.confirming) return;
+  const label = button.innerHTML;
+  button.dataset.confirming = "true";
+  button.setAttribute("aria-live", "polite");
+  button.textContent = text;
+  window.setTimeout(() => { button.innerHTML = label; delete button.dataset.confirming; }, 2000);
+}
+
 async function copyFix(runId) {
   const run = knownRuns().find((item) => item.run_id === runId);
   const record = state.demoMode ? mockDetails[runId] : detailCache.get(detailKey(runId, run?.updated_at));
   const fix = deliveryPatch(record);
   if (!fix) { state.toast = { kind: "error", message: NO_FIX_NOTE }; return render(); }
   const ok = await copyText(fix);
-  state.toast = ok ? { kind: "success", message: "Fix copied" } : { kind: "error", message: "The browser blocked copying. Select the diff in the run and copy it by hand." };
+  if (ok) return confirmOn(`[data-action="copy-fix"][data-run="${CSS.escape(runId)}"]`, "Copied");
+  state.toast = { kind: "error", message: "The browser blocked copying. Select the diff in the run and copy it by hand." };
   render();
 }
 
@@ -865,7 +876,7 @@ function openFeedbackModal(runId) {
   document.querySelector("#modal-root").innerHTML = `<div class="modal-backdrop"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><button class="modal-close" data-close aria-label="Close">×</button><h2 id="modal-title">How did this fix land?</h2><p class="modal-copy">Your verdict joins the audit trail and learning set. It doesn’t merge or publish anything.</p><div class="feedback-options">${choices.map(([value, name, text]) => `<button type="button" data-feedback="${value}" aria-pressed="false">${icon(name)}${text}</button>`).join("")}</div><textarea id="feedback-notes" aria-label="Notes for your team" placeholder="Optional notes for your team"></textarea><button class="primary-button full" data-submit-feedback="${esc(runId)}">Send verdict</button></div></div>`;
   document.querySelector("[data-close]")?.addEventListener("click", closeModal);
   document.querySelectorAll("[data-feedback]").forEach((button) => button.addEventListener("click", () => { document.querySelectorAll("[data-feedback]").forEach((b) => { b.classList.remove("selected"); b.setAttribute("aria-pressed", "false"); }); button.classList.add("selected"); button.setAttribute("aria-pressed", "true"); button.dataset.selected = "true"; }));
-  document.querySelector("[data-submit-feedback]")?.addEventListener("click", async (event) => { const chosen = document.querySelector("[data-feedback].selected")?.dataset.feedback; if (!chosen) return; try { await apiAction(event.target.dataset.submitFeedback, "feedback", chosen, document.querySelector("#feedback-notes")?.value); state.toast = { kind: "success", message: state.demoMode ? "Demo only: verdict not sent" : "Verdict recorded" }; closeModal(); render(); } catch (error) { toastError(error, "feedback"); } });
+  document.querySelector("[data-submit-feedback]")?.addEventListener("click", async (event) => { const chosen = document.querySelector("[data-feedback].selected")?.dataset.feedback; if (!chosen) return; try { await apiAction(event.target.dataset.submitFeedback, "feedback", chosen, document.querySelector("#feedback-notes")?.value); closeModal(); confirmOn(`[data-action="feedback"][data-run="${CSS.escape(runId)}"]`, state.demoMode ? "Demo only: not sent" : "Verdict recorded"); } catch (error) { toastError(error, "feedback"); } });
 }
 
 function openCreateModal() {
@@ -876,8 +887,7 @@ function openCreateModal() {
 }
 
 async function submitCreate(target) {
-  const { owner, name } = target.repository;
-  try { const result = await apiCreate({ trigger_kind: "manual_ui", action_id: crypto.randomUUID(), ...target }); state.toast = { kind: "success", message: state.demoMode ? `Demo only: sample run added for ${owner}/${name}` : `Investigating ${owner}/${name}` }; closeModal(); await loadRuns(false); } catch (error) { state.toast = { kind: "error", message: error.message }; render(); }
+  try { await apiCreate({ trigger_kind: "manual_ui", action_id: crypto.randomUUID(), ...target }); closeModal(); await loadRuns(false); } catch (error) { state.toast = { kind: "error", message: error.message }; render(); }
 }
 
 function closeModal() { document.querySelector("#modal-root").innerHTML = ""; }
@@ -1098,6 +1108,30 @@ function refreshRuns() {
 }
 window.setInterval(refreshWatch, WATCH_REFRESH_MS);
 
+// While the tab is in the background, look for runs that started or ended and put a dot on its
+// icon. An ended session waits for the person to come back instead of redirecting a hidden tab.
+let backgroundCheck = false;
+async function checkInBackground() {
+  if (DEMO || !API_BASE || !document.hidden || backgroundCheck || state.loading || state.noInstallation) return;
+  backgroundCheck = true;
+  const mine = state.tenantId;
+  try {
+    const payload = await request("/v1/runs?limit=100", { background: true });
+    if (mine !== state.tenantId || state.loading) return;
+    const runs = payload.runs || [];
+    // After a failed load there is nothing to compare with, so nothing counts as new.
+    const news = !state.loadError && runsNews(state.runs, runs);
+    if (!news && !state.loadError) return;
+    runsLoaded(state, runs);
+    state.runsCursor = payload.next_cursor || null;
+    if (news && document.hidden) setTabBadge(true);
+    // Leave a dialog, or a field being typed in, as it was.
+    if (!document.querySelector("#modal-root")?.childElementCount && !document.activeElement?.matches("input, textarea, select")) render();
+  } catch { /* the next check, or the person coming back, asks again */ } finally { backgroundCheck = false; }
+}
+window.setInterval(checkInBackground, WATCH_REFRESH_MS);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) setTabBadge(false); });
+
 // The earlier, install-only screen. Superseded by the setup wizard above and kept for reference.
 function installScreen() {
   const install = APP_SLUG ? `<a class="primary-button" href="https://github.com/apps/${encodeURIComponent(APP_SLUG)}/installations/new" target="_blank" rel="noreferrer">Install the GitHub App ${icon("external")}</a>` : "";
@@ -1111,7 +1145,7 @@ async function request(path, options = {}) {
   // trailingSlash routing: add the slash here instead of paying a 308 redirect per call.
   const target = PROXIED ? path.replace(/^([^?]*?)\/?(\?|$)/, "$1/$2") : path;
   const response = await fetch(`${API_BASE}${target}`, { ...options, headers });
-  if (PROXIED && response.status === 401) { window.location.assign("/auth/login/"); await new Promise(() => {}); }
+  if (PROXIED && response.status === 401 && !options.background) { window.location.assign("/auth/login/"); await new Promise(() => {}); }
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
     const failure = new Error(payload?.error?.message || payload?.message || `Request failed (${response.status})`);
@@ -1121,11 +1155,11 @@ async function request(path, options = {}) {
   return payload;
 }
 
-async function loadRuns(showLoading = true, announce = true) {
+async function loadRuns(showLoading = true) {
   if (showLoading) { state.loading = true; render(); }
-  if (DEMO) { state.loading = false; state.toast = { kind: "success", message: "Demo data refreshed" }; render(); return; }
+  if (DEMO) { state.loading = false; render(); return; }
   if (!API_BASE) { runsFailed(state, new Error("This console build has no core URL (VITE_RAPHAEL_API_URL).")); state.loading = false; render(); return; }
-  try { const payload = await request("/v1/runs?limit=100"); runsLoaded(state, payload.runs || []); state.runsCursor = payload.next_cursor || null; if (filtersActive(serverFilters())) loadRecent(false); else state.recent = null; if (announce) state.toast = { kind: "success", message: "Runs refreshed" }; loadMetrics(); } catch (error) { if (state.noInstallation) { state.runs = []; state.loadError = ""; return; } runsFailed(state, error); state.toast = { kind: "error", message: "Couldn’t reach Raphael core" }; } finally { state.loading = false; render(); }
+  try { const payload = await request("/v1/runs?limit=100"); runsLoaded(state, payload.runs || []); state.runsCursor = payload.next_cursor || null; if (filtersActive(serverFilters())) loadRecent(false); else state.recent = null; loadMetrics(); } catch (error) { if (state.noInstallation) { state.runs = []; state.loadError = ""; return; } runsFailed(state, error); if (["integrations", "setup", "settings"].includes(state.view)) state.toast = { kind: "error", message: "Couldn’t reach Raphael core" }; } finally { state.loading = false; render(); }
 }
 
 async function apiAction(runId, verb, outcome, notes) {
@@ -1180,7 +1214,8 @@ function bindSettings() {
   document.querySelector("[data-settings-hide-token]")?.addEventListener("click", () => { state.settings.token = null; render(); document.querySelector("[data-settings-reveal-token]")?.focus({ preventScroll: true }); });
   document.querySelector("[data-settings-copy-token]")?.addEventListener("click", async () => {
     const ok = await copyText(state.settings.token?.token || "");
-    state.toast = ok ? { kind: "success", message: "Webhook bearer copied" } : { kind: "error", message: "The browser blocked copying. Select the token and copy it by hand." };
+    if (ok) return confirmOn("[data-settings-copy-token]", "Copied");
+    state.toast = { kind: "error", message: "The browser blocked copying. Select the token and copy it by hand." };
     render();
   });
   const confirm = document.querySelector("[data-delete-confirm]");
@@ -1197,7 +1232,7 @@ async function deleteWorkspaceData() {
   state.settings.deleting = { typed, busy: true };
   render();
   try {
-    if (state.demoMode) { state.settings.deleting = null; state.toast = { kind: "success", message: "Demo only: nothing was deleted" }; return render(); }
+    if (state.demoMode) { state.settings.deleting = null; return render(); }
     const result = await request("/v1/tenant", { method: "DELETE", body: JSON.stringify({ confirm: state.tenantId }) });
     state.toast = { kind: "success", message: `Deleted: ${deleteSummary(result)}. Signing you out.` };
     render();
