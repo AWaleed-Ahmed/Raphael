@@ -11,6 +11,7 @@ const ALLOWED = [
   /^v1\/runs\/[\w.-]+\/actions$/,
   /^v1\/connectors$/,
   /^v1\/connectors\/[\w.-]+$/,
+  /^v1\/installation\/repositories$/,
   /^v1\/feedback$/,
   /^v1\/metrics$/,
   /^v1\/pilot\/go-nogo$/,
