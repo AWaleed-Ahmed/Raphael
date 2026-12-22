@@ -1618,18 +1618,20 @@ button:disabled { opacity: 0.45; pointer-events: none; }
 .more-button { margin-top: var(--space-2); padding: var(--space-2) 0; border: 0; background: none; color: var(--accent); }
 .breadcrumbs { min-width: 0; white-space: nowrap; }
 .breadcrumbs strong { overflow: hidden; text-overflow: ellipsis; }
+.crumb { min-height: 32px; padding: 0; border: 0; border-radius: 6px; background: none; color: inherit; }
+.crumb:hover { color: var(--text); }
 .topbar-actions { flex: 0 0 auto; }
 .connection-pill { white-space: nowrap; }
 .run-meta { white-space: nowrap; }
 .run-meta > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .filter-tab { white-space: nowrap; }
 @media (max-width: 720px) {
-  .breadcrumbs > :not(strong) { display: none; }
+  .breadcrumbs > :not(strong, .crumb, .crumb + b) { display: none; }
   .topbar { gap: var(--space-3); }
   .run-title strong { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
   .filter-tabs { max-width: 100%; gap: var(--space-4); overflow-x: auto; scrollbar-width: none; }
 }
-.back-button:focus-visible, .more-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.back-button:focus-visible, .more-button:focus-visible, .crumb:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .content-grid { margin-top: var(--space-5); }
 .view-head + .content-grid, .view-head ~ .content-grid { margin-top: 0; }
 .card-icon .ignis-mark { width: 18px; height: 17px; }
