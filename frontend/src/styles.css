@@ -1792,6 +1792,7 @@ button.feed-item:active { transform: scale(0.98); }
 
 /* Live mode with nothing to list: the load failed, or there are no runs yet. */
 .live-state .ignis-mark { margin-right: 6px; vertical-align: -2px; }
+.live-state .primary-button .ignis-mark { filter: invert(1); }
 .live-state-detail { margin: 0 0 var(--space-4); color: var(--subtle); font-size: var(--text-xs); overflow-wrap: anywhere; }
 .live-state-note { margin: 0 0 var(--space-4); color: var(--muted); font-size: var(--text-sm); }
 .empty-run-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-4); margin: 0 0 var(--space-5); padding: var(--space-4) var(--pad); background: var(--panel); border: 1px solid var(--line); border-radius: 11px; }
