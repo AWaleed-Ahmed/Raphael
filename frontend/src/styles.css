@@ -1595,6 +1595,8 @@ button:disabled { opacity: 0.45; pointer-events: none; }
 .group-pill.danger i { background: var(--risk); }
 .group-pill.accent { border-color: var(--accent-line); background: var(--accent-bg); color: var(--accent); }
 .group-pill.accent i { background: var(--accent); }
+.group-pill.success { border-color: var(--verified-line); background: var(--verified-bg); color: var(--verified); }
+.group-pill.success i { background: var(--verified); }
 .group-column { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-6); min-width: 0; }
 .content-grid.no-detail { grid-template-columns: minmax(0, 1fr); }
 .group-column .run-list { min-height: 0; }

@@ -4,7 +4,7 @@ import { renderRunSections } from "./run-detail-sections.js";
 import "./run-detail.css";
 import { createTooltips, loadCollapsed, saveCollapsed } from "./sidebar.js";
 import { createProfileMenu, demoMetrics } from "./profile-menu.js";
-import { feedMarkup, listsMarkup, LISTS, LIST_ROWS, storyFeed, GROUPS, deliveries, deliveryFacts, deliveryNote, group, groupRuns, groupCounts, groupIcon, groupPills, inIgnis, parseView, shortCount, stageName, symbol, viewHash } from "./overview.js";
+import { feedMarkup, listsMarkup, LISTS, LIST_ROWS, storyFeed, GROUPS, deliveries, deliveryFacts, deliveryNote, group, groupRuns, groupCounts, groupIcon, groupPills, inIgnis, parseView, reviewNote, shortCount, stageName, symbol, viewHash } from "./overview.js";
 import { autoRange, demoHistory, healthBody, healthCard, healthSeries, mountHealth, RANGES } from "./deploy-health.js";
 import { playSampleRun } from "./sample-run.js";
 import { createIntegrations } from "./integrations.js";
@@ -499,7 +499,7 @@ function groupView(id, records, selected) {
   const meta = group(id);
   const runs = groupRuns(id, state.runs, records);
   const hasRuns = state.loading || (id === "recent" ? state.runs.length : runs.length);
-  const redesigned = ["attention", "progress"].includes(id);
+  const redesigned = ["attention", "progress", "review"].includes(id);
   const back = redesigned ? "" : `<button type="button" class="back-button" data-open-view="overview">${symbol("arrow-left")}Back to Overview</button>`;
   const right = redesigned ? groupPills(id, runs, records) : investigateButton();
   return `<div class="view-head"><div>${back}<h1 tabindex="-1">${meta.title}</h1><p class="lede">${meta.about}</p></div>${right}</div>${id === "recent" ? "" : cappedNote()}
@@ -520,9 +520,10 @@ function groupSection(id, records) {
     }
     const record = records[run.run_id];
     if (id === "progress") return `${inIgnis(record) ? IGNIS_MARK : ""}${esc(stageName(run, record))}`;
+    if (id === "review") return esc(reviewNote(run, record));
     return inIgnis(record) ? `${IGNIS_MARK}In the Ignis sandbox` : "";
   };
-  const emptyHint = { attention: "Escalated and failed-closed runs appear here when Raphael stops safely or asks for human sign-off.", progress: "Active investigations and sandbox reproductions appear here while Raphael works on a failed deploy." }[id] || "";
+  const emptyHint = { attention: "Escalated and failed-closed runs appear here when Raphael stops safely or asks for human sign-off.", progress: "Active investigations and sandbox reproductions appear here while Raphael works on a failed deploy.", review: "Validated fixes and draft pull requests appear here once Raphael finishes checking them." }[id] || "";
   // Only a full record says which stage a run is in.
   if (id === "progress") loadRecords(runs.filter((run) => run.status === "running").slice(0, limit));
   const body = id === "recent" ? recentCard(limit) : id === "safety" ? safetyCard(records, limit) : `<div class="runs-card">${runs.length ? runs.slice(0, limit).map((run) => runRow(run, rowNote(run))).join("") : emptyRuns(state.loading ? "Loading runs…" : meta.empty, state.loading ? "" : emptyHint)}</div>`;

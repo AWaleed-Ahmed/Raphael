@@ -53,6 +53,14 @@ export function deliveryNote({ publish, dry, failed }) {
   return publish.draft ? "Draft PR opened live" : "Published live";
 }
 
+// How a finished fix was delivered. List rows carry no publish record, but their terminal reason
+// already separates a dry run from a live delivery; anything else stays unclaimed.
+const REASON_NOTES = { draft_pr_opened: "Draft PR opened live", fix_snippet_posted: "Fix snippet posted live", draft_pr_dry_run: "Dry run, nothing posted", fix_snippet_dry_run: "Dry run, nothing posted", fix_snippet_prepared: "Dry run, nothing posted" };
+export function reviewNote(run, record) {
+  const delivery = record && deliveries([run], { [run.run_id]: record })[0];
+  return delivery ? deliveryNote(delivery) : REASON_NOTES[run.terminal_reason] || "Open the run to see how it was delivered";
+}
+
 // Live and dry-run totals. publishModes (from GET /v1/metrics) covers every run;
 // without it only the full records already loaded can be counted.
 export function deliveryFacts(runs, records = {}, publishModes = null) {
@@ -89,9 +97,13 @@ export function groupPills(id, runs, records = {}) {
   const count = (status) => runs.filter((run) => run.status === status).length;
   // Only full records say who is in the sandbox, so that figure waits until every running run has one.
   const known = runs.every((run) => run.status !== "running" || records[run.run_id]);
+  // A dry run posted nothing, so it never counts as a pull request or a proposed fix.
+  const dry = runs.filter((run) => reviewNote(run, records[run.run_id]).startsWith("Dry run"));
+  const ready = (status) => runs.filter((run) => run.status === status && !dry.includes(run)).length;
   const pills = {
     attention: [["warning", count("escalated"), "Escalated"], ["danger", count("failed_closed"), "Failed closed"]],
     progress: [["accent", known ? runs.filter((run) => inIgnis(records[run.run_id])).length : 0, "In Ignis sandbox", IGNIS], ["", count("pending"), "Waiting to start"]],
+    review: [["success", ready("success_draft_pr_ready"), "Draft PR ready"], ["", ready("success_fix_proposed"), "Fix proposed"], ["", dry.length, "Dry run"]],
   }[id] || [];
   const shown = pills.filter(([, total]) => total);
   return shown.length ? `<div class="group-pills" role="group" aria-label="Breakdown">${shown.map(([tone, total, text, mark]) => `<span class="group-pill ${tone}">${mark || `<i aria-hidden="true"></i>`}${total} ${text}</span>`).join("")}</div>` : "";

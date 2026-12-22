@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { GROUPS, LIST_ROWS, deliveryFacts, feedMarkup, listsMarkup, shortRepo, storyFeed, groupCounts, groupIcon, groupPills, groupRuns, inIgnis, parseView, shortCount, viewHash } from "../src/overview.js";
+import { GROUPS, LIST_ROWS, deliveryFacts, feedMarkup, listsMarkup, shortRepo, storyFeed, groupCounts, groupIcon, groupPills, groupRuns, inIgnis, parseView, reviewNote, shortCount, viewHash } from "../src/overview.js";
 
 const run = (run_id, status, updated_at = "2026-08-17T08:00:00Z") => ({ run_id, status, updated_at, repository: { owner: "acme", name: run_id } });
 const runs = [run("a", "failed_closed"), run("b", "escalated", "2026-08-17T09:00:00Z"), run("c", "success_fix_proposed", "2026-08-17T10:00:00Z"), run("d", "success_draft_pr_ready"), run("e", "pending", "2026-08-17T11:00:00Z"), run("f", "running"), run("g", "cancelled")];
@@ -94,4 +94,15 @@ test("the sandbox pill waits for every running run's record and wears the Ignis 
   const html = groupPills("progress", progress, { ...records, h: { status: "running", current_node: "diagnose" } });
   assert.match(html, /ignis-logo-white\.png[^>]*>1 In Ignis sandbox/);
   assert.match(html, /1 Waiting to start/);
+});
+
+test("a dry run is never counted or described as a delivered fix, with or without its record", () => {
+  const live = { ...run("live", "success_draft_pr_ready"), terminal_reason: "draft_pr_opened" };
+  const dry = { ...run("dry", "success_draft_pr_ready"), terminal_reason: "draft_pr_dry_run" };
+  assert.equal(reviewNote(dry), "Dry run, nothing posted");
+  assert.equal(reviewNote(live), "Draft PR opened live");
+  assert.equal(reviewNote(runs[2], records.c), "Dry run, nothing posted");
+  assert.equal(reviewNote(run("x", "success_draft_pr_ready")), "Open the run to see how it was delivered");
+  const html = groupPills("review", [live, dry]);
+  assert.ok(html.includes("1 Draft PR ready") && html.includes("1 Dry run") && !html.includes("Fix proposed"));
 });
