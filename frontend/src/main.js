@@ -12,7 +12,7 @@ import "./integrations.css";
 import "./settings.css";
 import { deriveSetup, helmCommand, setupView } from "./onboarding.js";
 import "./onboarding.css";
-import { loadErrorCard, noRunsCard, staleNote } from "./live-states.js";
+import { loadErrorCard, noRunsBanner, staleNote } from "./live-states.js";
 import { resolveMode, runsFailed, runsLoaded } from "./mode.js";
 import { DEMO_IDENTITY, TENANT_KEY, applyTenantSwitch, identityView, pickTenant, roleAllows, userInitials } from "./session.js";
 import { actionBarMarkup, actionErrorMessage, actionSuccessMessage, copyText, deliveryPatch, dryRunNoticeMarkup, NO_FIX_NOTE, parseRetryAfter } from "./run-actions.js";
@@ -376,13 +376,17 @@ function breadcrumbs(view) {
   return `<span>Workspace</span><b>/</b>${trail.map((text) => `<span>${text}</span><b>/</b>`).join("")}<strong>${last}</strong>`;
 }
 
-// Live mode with nothing to list: the load failed, or there are no runs yet. Never the samples.
+// Live mode with nothing to list: show an honest error on failure, or keep the dashboard visible
+// with a compact getting-started banner when there are no runs yet. Never substitute sample data.
 function liveStateView(view, records, selected) {
   if (state.demoMode || state.noInstallation || view === "integrations" || view === "setup" || view === "settings" || state.loading) return "";
   if (state.runs.length) return state.loadError ? staleNote(state.loadError) + pageView(view, records, selected) : "";
   if (state.loadError) return loadErrorCard({ message: state.loadError, refreshIcon: icon("refresh") });
-  const model = setupLive() ? setupModel() : null;
-  return state.me || !PROXIED ? noRunsCard({ appSlug: APP_SLUG, externalIcon: icon("external"), connectHref: model?.needed ? "#setup" : "#integrations", ignisConnected: Boolean(model?.polled), appInstalled: Boolean(model?.hasTenant) }) : "";
+  if (view === "overview" && (state.me || !PROXIED)) {
+    const model = setupLive() ? setupModel() : null;
+    return noRunsBanner({ appSlug: APP_SLUG, externalIcon: icon("external"), connectHref: model?.needed ? "#setup" : "#integrations", ignisConnected: Boolean(model?.polled), appInstalled: Boolean(model?.hasTenant) }) + overviewView(records);
+  }
+  return "";
 }
 
 function pageView(view, records, selected) {
@@ -451,8 +455,9 @@ function overviewView(records) {
   const historyLoading = waiting || (pending && !state.historyShown);
   if (!historyLoading && state.runs.length) state.historyShown = true;
   return `<div class="welcome-row"><div><h1 tabindex="-1">Good morning${state.me ? `, ${esc(state.me.github_login)}` : ""}</h1><p class="lede">Here’s what Raphael is watching across your deployments.</p></div>${investigateButton()}</div>
-    <div class="ov-grid"><div class="ov-main">${metricsStrip({ ...metricsSource(), loading: state.loading || state.metricsLoading })}${healthCard({ ...healthData(), tableOpen: state.chartTable })}${listsMarkup({ runs: state.runs, records, loading: state.loading, ago: relativeDate })}${cappedNote()}</div>
-    <aside class="ov-rail" aria-labelledby="history-title"><h2 id="history-title">History</h2>${feedMarkup(historyLoading ? [] : storyFeed(state.runs, records), { runs: state.runs, loading: historyLoading })}</aside></div>`;
+    ${metricsStrip({ ...metricsSource(), loading: state.loading || state.metricsLoading })}
+    <div class="ov-grid"><div class="ov-main">${healthCard({ ...healthData(), tableOpen: state.chartTable })}${listsMarkup({ runs: state.runs, records, loading: state.loading, ago: relativeDate })}${cappedNote()}</div>
+    <aside class="ov-rail" aria-labelledby="history-title"><header class="ov-rail-head"><h2 id="history-title">History</h2><button type="button" class="ov-all" data-open-view="recent">View all →</button></header>${feedMarkup(historyLoading ? [] : storyFeed(state.runs, records), { runs: state.runs, loading: historyLoading })}</aside></div>`;
 }
 
 let disposeChart = () => {};
@@ -541,8 +546,10 @@ function recentCard(limit) {
 function safetyCard(records, limit) {
   const facts = deliveryFacts(state.runs, records, publishModes());
   const list = deliveries(state.runs, records);
-  const fact = (name, value) => `<div><dt>${name}</dt><dd>${value == null || value === "" ? "Unavailable" : esc(value)}</dd></div>`;
-  return `<div class="runs-card"><dl class="fact-list">${fact("Live deliveries", facts.live)}${fact("Dry runs", facts.dry)}${fact("Counted from", facts.source)}</dl>${list.length ? list.slice(0, limit).map((item) => runRow(item.run, esc(deliveryNote(item)))).join("") : emptyRuns(state.loading ? "Loading runs…" : "No deliveries to show", state.demoMode || state.loading ? "" : "Open a run to load its delivery record.")}</div>`;
+  const showSummary = facts.live != null || facts.dry != null;
+  const fact = (name, value) => `<div><dt>${name}</dt><dd>${esc(value)}</dd></div>`;
+  const summary = showSummary ? `<dl class="fact-list">${fact("Live deliveries", facts.live ?? 0)}${fact("Dry runs", facts.dry ?? 0)}${facts.source && facts.source !== "All runs" ? fact("Counted from", facts.source) : ""}</dl>` : "";
+  return `<div class="runs-card">${summary}${list.length ? list.slice(0, limit).map((item) => runRow(item.run, esc(deliveryNote(item)))).join("") : emptyRuns(state.loading ? "Loading runs…" : "No deliveries recorded yet", state.demoMode || state.loading || !state.runs.length ? "" : "Open a run to load its delivery record.")}</div>`;
 }
 
 // /v1/metrics counts every run; demo mode counts the sample records instead.
@@ -614,7 +621,7 @@ function render() {
         <div class="sidebar-footer"><button type="button" class="user-row" id="profile-trigger-side" popovertarget="profile-menu" aria-haspopup="dialog" aria-expanded="false" aria-label="Profile: ${esc(user.name)}" data-tip="${esc(user.name)}"><span class="user-avatar" aria-hidden="true">${esc(user.initials)}</span><span class="user-text"><strong>${esc(user.name)}</strong><span title="${esc([user.role, user.session].filter(Boolean).join(" · "))}">${esc(user.role)}</span></span><span class="chevron" aria-hidden="true">⌄</span></button></div>
       </aside>
       <main class="main-content ${state.noInstallation ? "no-installation" : ""}" tabindex="-1">
-        <header class="topbar"><div class="breadcrumbs">${breadcrumbs(view)}</div><div class="topbar-actions">${state.demoMode || state.loadError || state.noInstallation ? "" : `<div class="connection-pill"><span></span>Agent connected</div>`}<button class="icon-button" title="Refresh" data-action="refresh">${icon("refresh")}</button><button type="button" class="topbar-avatar" id="profile-trigger-top" popovertarget="profile-menu" data-placement="below" aria-haspopup="dialog" aria-expanded="false" aria-label="Profile: ${esc(user.name)}">${esc(user.initials)}</button></div></header>
+        <header class="topbar"><div class="breadcrumbs">${breadcrumbs(view)}</div><div class="topbar-actions"><button class="icon-button" title="Refresh" data-action="refresh">${icon("refresh")}</button><button type="button" class="topbar-avatar" id="profile-trigger-top" popovertarget="profile-menu" data-placement="below" aria-haspopup="dialog" aria-expanded="false" aria-label="Profile: ${esc(user.name)}">${esc(user.initials)}</button></div></header>
         ${state.noInstallation ? setupScreen() : ""}<section class="page-content">
           <div class="overview-view ${entering && state.animateView ? "view-enter" : ""}">${liveStateView(view, records, selected) || pageView(view, records, selected)}</div>
         </section>
