@@ -83,6 +83,20 @@ export function groupCounts({ runs, records = {}, loading = false, capped = fals
   }));
 }
 
+// The breakdown beside a group's title. A zero is left out, so a group that is empty or still
+// loading claims nothing.
+export function groupPills(id, runs, records = {}) {
+  const count = (status) => runs.filter((run) => run.status === status).length;
+  // Only full records say who is in the sandbox, so that figure waits until every running run has one.
+  const known = runs.every((run) => run.status !== "running" || records[run.run_id]);
+  const pills = {
+    attention: [["warning", count("escalated"), "Escalated"], ["danger", count("failed_closed"), "Failed closed"]],
+    progress: [["accent", known ? runs.filter((run) => inIgnis(records[run.run_id])).length : 0, "In Ignis sandbox", IGNIS], ["", count("pending"), "Waiting to start"]],
+  }[id] || [];
+  const shown = pills.filter(([, total]) => total);
+  return shown.length ? `<div class="group-pills" role="group" aria-label="Breakdown">${shown.map(([tone, total, text, mark]) => `<span class="group-pill ${tone}">${mark || `<i aria-hidden="true"></i>`}${total} ${text}</span>`).join("")}</div>` : "";
+}
+
 // Sidebar badges are narrow, so thousands are shortened; the tooltip keeps the exact figure.
 export function shortCount(count) {
   const value = parseInt(count, 10);
