@@ -83,6 +83,15 @@ export function groupCounts({ runs, records = {}, loading = false, capped = fals
   }));
 }
 
+// The breakdown beside a group's title. A zero is left out, so a group that is empty or still
+// loading claims nothing.
+export function groupPills(id, runs) {
+  const count = (status) => runs.filter((run) => run.status === status).length;
+  const pills = id === "attention" ? [["warning", count("escalated"), "Escalated"], ["danger", count("failed_closed"), "Failed closed"]] : [];
+  const shown = pills.filter(([, total]) => total);
+  return shown.length ? `<div class="group-pills" role="group" aria-label="Breakdown">${shown.map(([tone, total, text]) => `<span class="group-pill ${tone}"><i aria-hidden="true"></i>${total} ${text}</span>`).join("")}</div>` : "";
+}
+
 // Sidebar badges are narrow, so thousands are shortened; the tooltip keeps the exact figure.
 export function shortCount(count) {
   const value = parseInt(count, 10);
