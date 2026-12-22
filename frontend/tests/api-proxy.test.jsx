@@ -28,3 +28,12 @@ test("loopback API proxy requires an explicit development opt-in", async () => {
     else process.env.RAPHAEL_DEV_API_PROXY = previousProxy;
   }
 });
+
+test("the core proxy passes the repository list the console counts, and nothing beneath it", async () => {
+  const { GET } = await import("../src/app/api/core/[...path]/route.js");
+  const status = async (...path) => (await GET(new Request("http://localhost/api/core/x"), { params: Promise.resolve({ path }) })).status;
+  // 401 is past the allowlist: this request has no session. 404 is refused by it.
+  assert.equal(await status("v1", "installation", "repositories"), 401);
+  assert.equal(await status("v1", "installation"), 404);
+  assert.equal(await status("v1", "installation", "repositories", "x"), 404);
+});

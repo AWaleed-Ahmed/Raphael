@@ -132,7 +132,8 @@ const nameOf = (item) => item.label || "Unlabeled connector";
 
 // The raw token lives only in the reveal dialog's DOM: never in controller state or storage.
 export function createIntegrations({ request, demo, api = demo ? demoConnectorApi() : liveConnectorApi(request), canOperate = () => true, workspace = () => "this workspace", rerender = () => {}, command = null }) {
-  const state = { items: [], status: "idle", error: "", showRevoked: false, open: new Set() };
+  // `checkedAt`: when the list last came back, so a page can tell old facts from fresh ones.
+  const state = { items: [], status: "idle", error: "", checkedAt: 0, showRevoked: false, open: new Set() };
   // Bumped by reset(), so a list fetched for the previous workspace is ignored.
   let generation = 0;
   let dialog = null;
@@ -146,6 +147,7 @@ export function createIntegrations({ request, demo, api = demo ? demoConnectorAp
       if (mine !== generation) return;
       const before = quiet && state.status === "ready" ? JSON.stringify(state.items) : null;
       state.items = payload.connectors || [];
+      state.checkedAt = Date.now();
       if (before !== null && before === JSON.stringify(state.items)) return;
       state.status = "ready";
       state.error = "";
@@ -165,7 +167,7 @@ export function createIntegrations({ request, demo, api = demo ? demoConnectorAp
   function reset() {
     generation += 1;
     dialog?.close();
-    Object.assign(state, { items: [], status: "idle", error: "", showRevoked: false });
+    Object.assign(state, { items: [], status: "idle", error: "", checkedAt: 0, showRevoked: false });
   }
 
   const live = () => state.items.filter((item) => !item.revoked_at);
