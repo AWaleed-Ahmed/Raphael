@@ -13,6 +13,7 @@ import "./settings.css";
 import { deriveSetup, helmCommand, setupView } from "./onboarding.js";
 import "./onboarding.css";
 import { loadErrorCard, noRunsBanner, staleNote } from "./live-states.js";
+import { bindCreateRun, createRunModal } from "./create-run.js";
 import { resolveMode, runsFailed, runsLoaded } from "./mode.js";
 import { DEMO_IDENTITY, TENANT_KEY, applyTenantSwitch, identityView, pickTenant, roleAllows, userInitials } from "./session.js";
 import { actionBarMarkup, actionErrorMessage, actionSuccessMessage, copyText, deliveryPatch, dryRunNoticeMarkup, NO_FIX_NOTE, parseRetryAfter } from "./run-actions.js";
@@ -859,15 +860,15 @@ function openFeedbackModal(runId) {
 }
 
 function openCreateModal() {
-  document.querySelector("#modal-root").innerHTML = `<div class="modal-backdrop"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><button class="modal-close" data-close aria-label="Close">×</button><h2 id="modal-title">Investigate a deploy</h2><p class="modal-copy">Create a run from a pinned commit. Raphael will apply the same partner and sandbox gates as webhook-triggered runs.</p><label>Repository<input id="new-repo" value="acme-platform/checkout" /></label><label>Commit SHA<input id="new-sha" value="a5d9c13b2e4f8a77" /></label><label>Environment<select id="new-env"><option>staging</option><option>preview</option><option>production (observe only)</option></select></label><button class="primary-button full" data-submit-run>Start investigating ${icon("arrow")}</button></div></div>`;
+  const root = document.querySelector("#modal-root");
+  root.innerHTML = createRunModal({ demo: state.demoMode, arrowIcon: icon("arrow") });
   document.querySelector("[data-close]")?.addEventListener("click", closeModal);
-  document.querySelector("[data-submit-run]")?.addEventListener("click", submitCreate);
+  bindCreateRun(root, submitCreate);
 }
 
-async function submitCreate() {
-  const [owner, name] = document.querySelector("#new-repo").value.trim().split("/");
-  if (!owner || !name) return;
-  try { const result = await apiCreate({ trigger_kind: "manual_ui", action_id: crypto.randomUUID(), repository: { owner, name }, commit_sha: document.querySelector("#new-sha").value.trim(), target_environment: document.querySelector("#new-env").value }); state.toast = { kind: "success", message: state.demoMode ? `Demo only: sample run added for ${owner}/${name}` : `Investigating ${owner}/${name}` }; closeModal(); await loadRuns(false); } catch (error) { state.toast = { kind: "error", message: error.message }; render(); }
+async function submitCreate(target) {
+  const { owner, name } = target.repository;
+  try { const result = await apiCreate({ trigger_kind: "manual_ui", action_id: crypto.randomUUID(), ...target }); state.toast = { kind: "success", message: state.demoMode ? `Demo only: sample run added for ${owner}/${name}` : `Investigating ${owner}/${name}` }; closeModal(); await loadRuns(false); } catch (error) { state.toast = { kind: "error", message: error.message }; render(); }
 }
 
 function closeModal() { document.querySelector("#modal-root").innerHTML = ""; }
