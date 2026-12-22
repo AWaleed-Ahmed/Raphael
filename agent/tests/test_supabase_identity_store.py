@@ -24,6 +24,7 @@ PORTABLE = (
     "test_revoked_and_expired_sessions_stop_working",
     "test_tenant_without_repos_grants_nothing",
     "test_connector_lifecycle",
+    "test_connector_heartbeat_stores_valid_headers_and_preserves_on_omission",
     "test_disabling_tenant_blocks_sessions_and_revokes_connectors",
     "test_incremental_repo_updates",
     "test_session_info_lists_active_tenants",

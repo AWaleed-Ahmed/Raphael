@@ -8,7 +8,12 @@ from datetime import timedelta
 import pytest
 
 from raphael_agent import identity
-from raphael_agent.identity import IdentityStore, token_hash
+from raphael_agent.identity import (
+    IdentityStore,
+    contracts_compatible,
+    sanitize_heartbeat_header,
+    token_hash,
+)
 
 
 @pytest.fixture
@@ -99,7 +104,13 @@ def test_list_connectors_is_tenant_scoped_and_hides_hashes(store):
     store.revoke_connector("gh-100", first)
     listed = store.list_connectors("gh-100")
     assert {row["connector_id"] for row in listed} == {first, second}
-    assert all(set(row) == {"connector_id", "label", "created_at", "last_used_at", "revoked_at"} for row in listed)
+    assert all(
+        set(row) == {
+            "connector_id", "label", "created_at", "last_used_at", "revoked_at",
+            "connector_version", "contracts_version", "last_poll_at",
+        }
+        for row in listed
+    )
     assert next(row for row in listed if row["connector_id"] == first)["revoked_at"] is not None
     assert IdentityStore(store.path.with_name("absent.sqlite3")).list_connectors("gh-100") == []
 
@@ -109,6 +120,101 @@ def test_connector_records_last_use(store):
     store.connector_principal(token)
     with sqlite3.connect(store.path) as conn:
         assert conn.execute("SELECT last_used_at FROM connectors").fetchone()[0] is not None
+
+
+def test_connector_heartbeat_stores_valid_headers_and_preserves_on_omission(store):
+    cid, token = store.create_connector("gh-100", label="cluster-a")
+    # First poll: no X-Ignis-Last-Poll-At yet.
+    assert store.connector_principal(
+        token, connector_version="0.1.0", contracts_version="1.6.2", last_poll_at=None
+    ) == {"tenant_id": "gh-100", "connector_id": cid}
+    row = store.list_connectors("gh-100")[0]
+    assert row["connector_version"] == "0.1.0"
+    assert row["contracts_version"] == "1.6.2"
+    assert row["last_poll_at"] is None
+
+    # Second poll adds last_poll_at; invalid values are ignored without clobbering stored ones.
+    store.connector_principal(
+        token,
+        connector_version="bad value with spaces",
+        contracts_version="x" * 65,
+        last_poll_at="2026-12-22T20:00:00Z",
+    )
+    row = store.list_connectors("gh-100")[0]
+    assert row["connector_version"] == "0.1.0"
+    assert row["contracts_version"] == "1.6.2"
+    assert row["last_poll_at"] == "2026-12-22T20:00:00Z"
+
+    # Explicit record_connector_heartbeat updates active connectors and skips revoked ones.
+    assert store.record_connector_heartbeat(
+        cid, connector_version="0.2.0", contracts_version="1.7.0", last_poll_at="2026-12-22T20:01:00Z"
+    ) is True
+    row = store.list_connectors("gh-100")[0]
+    assert row["connector_version"] == "0.2.0"
+    assert row["contracts_version"] == "1.7.0"
+    assert row["last_poll_at"] == "2026-12-22T20:01:00Z"
+    store.revoke_connector("gh-100", cid)
+    assert store.record_connector_heartbeat(cid, connector_version="0.3.0") is False
+
+
+def test_existing_sqlite_connectors_table_migrates_heartbeat_columns(tmp_path):
+    db = tmp_path / "legacy.sqlite3"
+    with sqlite3.connect(db) as conn:
+        conn.executescript(
+            """
+            CREATE TABLE tenants (
+                tenant_id TEXT PRIMARY KEY, github_account_id INTEGER UNIQUE, github_login TEXT,
+                account_type TEXT, installation_id INTEGER UNIQUE, status TEXT NOT NULL DEFAULT 'active',
+                created_at TEXT NOT NULL, disabled_at TEXT
+            );
+            CREATE TABLE connectors (
+                connector_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, token_sha256 TEXT NOT NULL UNIQUE,
+                label TEXT, created_by INTEGER, created_at TEXT NOT NULL, last_used_at TEXT, revoked_at TEXT
+            );
+            INSERT INTO tenants (tenant_id, status, created_at) VALUES ('gh-100', 'active', '2026-01-01T00:00:00Z');
+            INSERT INTO connectors (connector_id, tenant_id, token_sha256, label, created_at)
+            VALUES ('conn_legacy', 'gh-100', 'abc', 'old', '2026-01-01T00:00:00Z');
+            """
+        )
+    migrated = IdentityStore(db)
+    listed = migrated.list_connectors("gh-100")
+    assert listed == [{
+        "connector_id": "conn_legacy", "label": "old", "created_at": "2026-01-01T00:00:00Z",
+        "last_used_at": None, "revoked_at": None,
+        "connector_version": None, "contracts_version": None, "last_poll_at": None,
+    }]
+
+
+@pytest.mark.parametrize("raw,expected", [
+    ("0.1.0", "0.1.0"),
+    ("contracts-v1.6.2", "contracts-v1.6.2"),
+    ("2026-12-22T20:00:00+00:00", "2026-12-22T20:00:00+00:00"),
+    ("a" * 64, "a" * 64),
+    ("a" * 65, None),
+    ("", None),
+    ("   ", None),
+    ("0.1.0; drop table", None),
+    ("0.1.0\nEvil: 1", None),
+    (None, None),
+])
+def test_sanitize_heartbeat_header(raw, expected):
+    assert sanitize_heartbeat_header(raw) == expected
+
+
+@pytest.mark.parametrize("connector,core,expected", [
+    ("1.6.2", "contracts-v1.6.2", True),
+    ("1.6.2", "1.6.0", True),
+    ("1.6.2", "1.5.0", True),
+    ("1.6.2", "1.6.9", True),
+    ("1.7.0", "contracts-v1.6.2", True),
+    ("1.5.0", "contracts-v1.6.2", False),
+    ("2.0.0", "contracts-v1.6.2", False),
+    ("garbage", "contracts-v1.6.2", False),
+    (None, "contracts-v1.6.2", None),
+    ("1.6.2", None, None),
+])
+def test_contracts_compatibility_rules(connector, core, expected):
+    assert contracts_compatible(connector, core) is expected
 
 
 def test_disabling_tenant_blocks_sessions_and_revokes_connectors(store):

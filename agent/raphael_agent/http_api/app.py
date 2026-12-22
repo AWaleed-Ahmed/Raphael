@@ -424,11 +424,37 @@ def _connector_tenant(request: Request, role: str | None) -> tuple[str | None, J
     return identity.tenant_id, None
 
 
+def _core_contracts_version() -> str | None:
+    try:
+        from raphael_dispatch.protocol import get_schemas
+    except ImportError:
+        pass
+    else:
+        version = get_schemas().version
+        if version and version != "unknown":
+            return version
+    version_path = Path(__file__).resolve().parents[3] / "CONTRACTS_VERSION"
+    if version_path.is_file():
+        return version_path.read_text(encoding="utf-8").strip() or None
+    return None
+
+
 async def list_connectors_http(request: Request) -> JSONResponse:
+    from raphael_agent.identity import contracts_compatible
+
     tenant, denied = _connector_tenant(request, None)
     if denied is not None:
         return denied
-    return JSONResponse({"connectors": open_identity_store().list_connectors(tenant)})
+    core_contracts = _core_contracts_version()
+    connectors = []
+    for row in open_identity_store().list_connectors(tenant):
+        item = dict(row)
+        item["contracts_compatible"] = contracts_compatible(
+            item.get("contracts_version"), core_contracts
+        )
+        item["core_contracts_version"] = core_contracts
+        connectors.append(item)
+    return JSONResponse({"connectors": connectors})
 
 
 @guarded

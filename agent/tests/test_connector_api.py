@@ -103,3 +103,41 @@ def test_insecure_local_without_identity_is_refused(env, monkeypatch):
     monkeypatch.setenv("RAPHAEL_ALLOW_INSECURE_LOCAL", "1")
     assert client.get("/v1/connectors").status_code == 403
     assert client.post("/v1/connectors").status_code == 403
+
+
+def test_list_connectors_reports_version_and_contract_compatibility(env):
+    client, store, operator, *_ = env
+    compatible = client.post("/v1/connectors", headers=auth(operator), json={"label": "current"}).json()
+    older = client.post("/v1/connectors", headers=auth(operator), json={"label": "outdated"}).json()
+    unseen = client.post("/v1/connectors", headers=auth(operator), json={"label": "fresh"}).json()
+
+    store.connector_principal(
+        compatible["token"],
+        connector_version="0.1.0",
+        contracts_version="1.6.2",
+        last_poll_at="2026-12-22T20:00:00Z",
+    )
+    store.connector_principal(
+        older["token"],
+        connector_version="0.0.9",
+        contracts_version="1.5.0",
+        last_poll_at="2026-12-22T20:00:00Z",
+    )
+
+    listed = {
+        row["connector_id"]: row
+        for row in client.get("/v1/connectors", headers=auth(operator)).json()["connectors"]
+    }
+    assert listed[compatible["connector_id"]]["connector_version"] == "0.1.0"
+    assert listed[compatible["connector_id"]]["contracts_version"] == "1.6.2"
+    assert listed[compatible["connector_id"]]["last_poll_at"] == "2026-12-22T20:00:00Z"
+    assert listed[compatible["connector_id"]]["contracts_compatible"] is True
+    assert listed[compatible["connector_id"]]["core_contracts_version"] == "contracts-v1.6.2"
+
+    assert listed[older["connector_id"]]["connector_version"] == "0.0.9"
+    assert listed[older["connector_id"]]["contracts_version"] == "1.5.0"
+    assert listed[older["connector_id"]]["contracts_compatible"] is False
+
+    assert listed[unseen["connector_id"]]["connector_version"] is None
+    assert listed[unseen["connector_id"]]["contracts_version"] is None
+    assert listed[unseen["connector_id"]]["contracts_compatible"] is None

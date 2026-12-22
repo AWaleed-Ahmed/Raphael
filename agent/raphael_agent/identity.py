@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import secrets
 import sqlite3
 from datetime import datetime, timedelta, timezone
@@ -20,6 +21,8 @@ CONNECTOR_PREFIX = "rc_"
 SESSION_TTL = timedelta(days=7)
 OAUTH_STATE_TTL = timedelta(minutes=10)
 ROLES = frozenset({"reader", "operator"})
+HEARTBEAT_HEADER_RE = re.compile(r"^[0-9A-Za-z.+:-]{1,64}$")
+CONNECTOR_HEARTBEAT_COLUMNS = ("connector_version", "contracts_version", "last_poll_at")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tenants (
@@ -69,9 +72,53 @@ CREATE TABLE IF NOT EXISTS connectors (
     created_by INTEGER,
     created_at TEXT NOT NULL,
     last_used_at TEXT,
-    revoked_at TEXT
+    revoked_at TEXT,
+    connector_version TEXT,
+    contracts_version TEXT,
+    last_poll_at TEXT
 );
 """
+
+
+def sanitize_heartbeat_header(value: Any) -> str | None:
+    """Accept Ignis heartbeat header values only when <=64 chars of [0-9A-Za-z.+:-]."""
+    if not isinstance(value, str):
+        return None
+    cleaned = value.strip()
+    if not cleaned or not HEARTBEAT_HEADER_RE.fullmatch(cleaned):
+        return None
+    return cleaned
+
+
+def parse_contracts_version(raw: str | None) -> tuple[int, int, int] | None:
+    """Parse 'contracts-v1.6.2', 'v1.6.2', or '1.6.2' into (major, minor, patch)."""
+    if not isinstance(raw, str):
+        return None
+    trimmed = raw.strip()
+    if trimmed.startswith("contracts-"):
+        trimmed = trimmed[len("contracts-"):]
+    if trimmed.startswith("v"):
+        trimmed = trimmed[1:]
+    parts = trimmed.split(".")
+    if len(parts) not in (2, 3) or any(not part.isdigit() for part in parts):
+        return None
+    major, minor = int(parts[0]), int(parts[1])
+    patch = int(parts[2]) if len(parts) == 3 else 0
+    return (major, minor, patch)
+
+
+def contracts_compatible(connector_version: str | None, core_version: str | None) -> bool | None:
+    """Mirror Ignis's handshake rule: same major, and core minor is not newer than connector.
+
+    Returns None when either side did not report a contracts version.
+    """
+    if not connector_version or not core_version:
+        return None
+    conn_v = parse_contracts_version(connector_version)
+    core_v = parse_contracts_version(core_version)
+    if conn_v is None or core_v is None:
+        return False
+    return conn_v[0] == core_v[0] and conn_v[1] >= core_v[1]
 
 
 def identity_db_path() -> Path:
@@ -111,6 +158,10 @@ class IdentityStore:
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON")
         conn.executescript(SCHEMA)
+        existing = {row["name"] for row in conn.execute("PRAGMA table_info(connectors)")}
+        for column in CONNECTOR_HEARTBEAT_COLUMNS:
+            if column not in existing:
+                conn.execute(f"ALTER TABLE connectors ADD COLUMN {column} TEXT")
         return conn
 
     # Writes (used by the installation, connector and login flows).
@@ -309,7 +360,8 @@ class IdentityStore:
             return []
         try:
             rows = conn.execute(
-                """SELECT connector_id, label, created_at, last_used_at, revoked_at
+                """SELECT connector_id, label, created_at, last_used_at, revoked_at,
+                          connector_version, contracts_version, last_poll_at
                    FROM connectors WHERE tenant_id = ? ORDER BY created_at DESC, connector_id""",
                 (tenant_id,),
             ).fetchall()
@@ -490,11 +542,51 @@ class IdentityStore:
             conn.close()
         return None if row is None else row["tenant_id"]
 
-    def connector_principal(self, token: str) -> dict[str, str] | None:
+    def record_connector_heartbeat(
+        self,
+        connector_id: str,
+        *,
+        connector_version: str | None = None,
+        contracts_version: str | None = None,
+        last_poll_at: str | None = None,
+    ) -> bool:
+        """Stamp last_used_at and any valid Ignis heartbeat metadata for an active connector."""
+        conn = self._connect(create=False)
+        if conn is None:
+            return False
+        version = sanitize_heartbeat_header(connector_version)
+        contracts = sanitize_heartbeat_header(contracts_version)
+        polled = sanitize_heartbeat_header(last_poll_at)
+        try:
+            with conn:
+                cursor = conn.execute(
+                    """UPDATE connectors
+                       SET last_used_at = ?,
+                           connector_version = COALESCE(?, connector_version),
+                           contracts_version = COALESCE(?, contracts_version),
+                           last_poll_at = COALESCE(?, last_poll_at)
+                       WHERE connector_id = ? AND revoked_at IS NULL""",
+                    (_iso(_now()), version, contracts, polled, connector_id),
+                )
+        finally:
+            conn.close()
+        return cursor.rowcount == 1
+
+    def connector_principal(
+        self,
+        token: str,
+        *,
+        connector_version: str | None = None,
+        contracts_version: str | None = None,
+        last_poll_at: str | None = None,
+    ) -> dict[str, str] | None:
         conn = self._connect(create=False)
         if conn is None:
             return None
         digest = token_hash(token)
+        version = sanitize_heartbeat_header(connector_version)
+        contracts = sanitize_heartbeat_header(contracts_version)
+        polled = sanitize_heartbeat_header(last_poll_at)
         try:
             row = conn.execute(
                 """SELECT c.connector_id, c.tenant_id FROM connectors c
@@ -505,8 +597,13 @@ class IdentityStore:
             if row is not None:
                 with conn:
                     conn.execute(
-                        "UPDATE connectors SET last_used_at = ? WHERE token_sha256 = ?",
-                        (_iso(_now()), digest),
+                        """UPDATE connectors
+                           SET last_used_at = ?,
+                               connector_version = COALESCE(?, connector_version),
+                               contracts_version = COALESCE(?, contracts_version),
+                               last_poll_at = COALESCE(?, last_poll_at)
+                           WHERE token_sha256 = ?""",
+                        (_iso(_now()), version, contracts, polled, digest),
                     )
         finally:
             conn.close()
