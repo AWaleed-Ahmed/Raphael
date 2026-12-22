@@ -494,15 +494,13 @@ function watchSampleRun() {
   playSampleRun(sample, mockDetails[sample.run_id], { onOpen: open, returnFocus: () => document.querySelector("#profile-trigger-side") });
 }
 
-// A group's own view: its runs beside the selected run's detail, with a way back.
+// A group's own view: its runs beside the selected run's detail. The breadcrumb leads back.
 function groupView(id, records, selected) {
   const meta = group(id);
   const runs = groupRuns(id, state.runs, records);
   const hasRuns = state.loading || (id === "recent" ? state.runs.length : runs.length);
-  const redesigned = ["attention", "progress", "review"].includes(id);
-  const back = redesigned || id === "recent" ? "" : `<button type="button" class="back-button" data-open-view="overview">${symbol("arrow-left")}Back to Overview</button>`;
-  const right = redesigned ? groupPills(id, runs, records) : investigateButton();
-  return `<div class="view-head"><div>${back}<h1 tabindex="-1">${meta.title}</h1><p class="lede">${meta.about}</p></div>${right}</div>${id === "recent" ? "" : cappedNote()}
+  const right = id === "recent" ? investigateButton() : groupPills(id, runs, records, id === "safety" ? deliveryFacts(state.runs, records, publishModes()) : {});
+  return `<div class="view-head"><div><h1 tabindex="-1">${meta.title}</h1><p class="lede">${meta.about}</p></div>${right}</div>${id === "recent" ? "" : cappedNote()}
     <div class="content-grid ${hasRuns ? "" : "no-detail"}"><div class="group-column">${groupSection(id, records)}</div>${hasRuns ? `<aside class="detail-card" aria-label="Run detail">${detailPanel(selected)}</aside>` : ""}</div>`;
 }
 
@@ -554,10 +552,8 @@ function recentCard(limit) {
 function safetyCard(records, limit) {
   const facts = deliveryFacts(state.runs, records, publishModes());
   const list = deliveries(state.runs, records);
-  const showSummary = facts.live != null || facts.dry != null;
-  const fact = (name, value) => `<div><dt>${name}</dt><dd>${esc(value)}</dd></div>`;
-  const summary = showSummary ? `<dl class="fact-list">${fact("Live deliveries", facts.live ?? 0)}${fact("Dry runs", facts.dry ?? 0)}${facts.source && facts.source !== "All runs" ? fact("Counted from", facts.source) : ""}</dl>` : "";
-  return `<div class="runs-card">${summary}${list.length ? list.slice(0, limit).map((item) => runRow(item.run, esc(deliveryNote(item)))).join("") : emptyRuns(state.loading ? "Loading runs…" : "No deliveries recorded yet", state.demoMode || state.loading || !state.runs.length ? "" : "Open a run to load its delivery record.")}</div>`;
+  const sourceNote = facts.source && facts.source !== "All runs" ? `<p class="capped-note">Counted from ${esc(facts.source)}.</p>` : "";
+  return `<div class="runs-card">${list.length ? list.slice(0, limit).map((item) => runRow(item.run, esc(deliveryNote(item)))).join("") : emptyRuns(state.loading ? "Loading runs…" : facts.total ? "No delivery records loaded yet" : "No deliveries recorded yet", state.demoMode || state.loading || !state.runs.length ? "" : "Open a run to load its delivery record.")}</div>${sourceNote}`;
 }
 
 // /v1/metrics counts every run; demo mode counts the sample records instead.
@@ -683,7 +679,7 @@ async function loadMetrics() {
   catch (error) { state.metricsError = error.message || "request failed"; }
   state.metricsLoading = false;
   profileMenu.refresh();
-  if (state.view === "overview") render();
+  if (["overview", "safety"].includes(state.view)) render();
 }
 
 // Live mode: the list rows are summaries, so fetch the full record for the

@@ -106,3 +106,9 @@ test("a dry run is never counted or described as a delivered fix, with or withou
   const html = groupPills("review", [live, dry]);
   assert.ok(html.includes("1 Draft PR ready") && html.includes("1 Dry run") && !html.includes("Fix proposed"));
 });
+
+test("Safety pills show delivery totals only once there are some", () => {
+  const html = groupPills("safety", [], {}, deliveryFacts(runs, {}, { live: 3, dry_run: 4 }));
+  assert.ok(html.includes("3 Live") && html.includes("4 Dry run"));
+  assert.equal(groupPills("safety", [], {}, deliveryFacts(runs, {})), "");
+});
