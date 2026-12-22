@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { GROUPS, LIST_ROWS, deliveryFacts, feedMarkup, listsMarkup, shortRepo, storyFeed, groupCounts, groupIcon, groupRuns, inIgnis, parseView, shortCount, viewHash } from "../src/overview.js";
+import { GROUPS, LIST_ROWS, deliveryFacts, feedMarkup, listsMarkup, shortRepo, storyFeed, groupCounts, groupIcon, groupPills, groupRuns, inIgnis, parseView, reviewNote, shortCount, viewHash } from "../src/overview.js";
 
 const run = (run_id, status, updated_at = "2026-08-17T08:00:00Z") => ({ run_id, status, updated_at, repository: { owner: "acme", name: run_id } });
 const runs = [run("a", "failed_closed"), run("b", "escalated", "2026-08-17T09:00:00Z"), run("c", "success_fix_proposed", "2026-08-17T10:00:00Z"), run("d", "success_draft_pr_ready"), run("e", "pending", "2026-08-17T11:00:00Z"), run("f", "running"), run("g", "cancelled")];
@@ -79,4 +79,36 @@ test("History tells audit events and status changes, newest first", () => {
 test("very long repository names are shortened in History, keeping both ends", () => {
   assert.equal(shortRepo("northstar/checkout"), "northstar/checkout");
   assert.equal(shortRepo("northwind-industries-holdings/payments-reconciliation-service-v2"), "northwind-in…/payments-re…-service-v2");
+});
+
+test("Needs attention pills count each outcome and never show a zero", () => {
+  const html = groupPills("attention", groupRuns("attention", [...runs, run("h", "escalated")]));
+  assert.ok(html.includes("2 Escalated") && html.includes("1 Failed closed"));
+  assert.ok(!groupPills("attention", [run("a", "failed_closed")]).includes("Escalated"));
+  assert.equal(groupPills("attention", []), "");
+});
+
+test("the sandbox pill waits for every running run's record and wears the Ignis logo", () => {
+  const progress = groupRuns("progress", [...runs, run("h", "running")], records);
+  assert.doesNotMatch(groupPills("progress", progress, records), /In Ignis sandbox/);
+  const html = groupPills("progress", progress, { ...records, h: { status: "running", current_node: "diagnose" } });
+  assert.match(html, /ignis-logo-white\.png[^>]*>1 In Ignis sandbox/);
+  assert.match(html, /1 Waiting to start/);
+});
+
+test("a dry run is never counted or described as a delivered fix, with or without its record", () => {
+  const live = { ...run("live", "success_draft_pr_ready"), terminal_reason: "draft_pr_opened" };
+  const dry = { ...run("dry", "success_draft_pr_ready"), terminal_reason: "draft_pr_dry_run" };
+  assert.equal(reviewNote(dry), "Dry run, nothing posted");
+  assert.equal(reviewNote(live), "Draft PR opened live");
+  assert.equal(reviewNote(runs[2], records.c), "Dry run, nothing posted");
+  assert.equal(reviewNote(run("x", "success_draft_pr_ready")), "Open the run to see how it was delivered");
+  const html = groupPills("review", [live, dry]);
+  assert.ok(html.includes("1 Draft PR ready") && html.includes("1 Dry run") && !html.includes("Fix proposed"));
+});
+
+test("Safety pills show delivery totals only once there are some", () => {
+  const html = groupPills("safety", [], {}, deliveryFacts(runs, {}, { live: 3, dry_run: 4 }));
+  assert.ok(html.includes("3 Live") && html.includes("4 Dry run"));
+  assert.equal(groupPills("safety", [], {}, deliveryFacts(runs, {})), "");
 });

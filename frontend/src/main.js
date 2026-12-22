@@ -4,7 +4,7 @@ import { renderRunSections } from "./run-detail-sections.js";
 import "./run-detail.css";
 import { createTooltips, loadCollapsed, saveCollapsed } from "./sidebar.js";
 import { createProfileMenu, demoMetrics } from "./profile-menu.js";
-import { feedMarkup, listsMarkup, LISTS, LIST_ROWS, storyFeed, GROUPS, deliveries, deliveryFacts, deliveryNote, group, groupRuns, groupCounts, groupIcon, inIgnis, parseView, shortCount, symbol, viewHash } from "./overview.js";
+import { feedMarkup, listsMarkup, LISTS, LIST_ROWS, storyFeed, GROUPS, deliveries, deliveryFacts, deliveryNote, group, groupRuns, groupCounts, groupIcon, groupPills, inIgnis, parseView, reviewNote, shortCount, stageName, symbol, viewHash } from "./overview.js";
 import { autoRange, demoHistory, healthBody, healthCard, healthSeries, mountHealth, RANGES } from "./deploy-health.js";
 import { playSampleRun } from "./sample-run.js";
 import { createIntegrations } from "./integrations.js";
@@ -368,12 +368,14 @@ let renderedView = viewOf(window.location.hash);
 let renderedDetail = null;
 
 const GROUP_ROWS = 20;
+// Group pages have no back button, so the way back to Overview is this crumb (the only one phones keep).
+const OVERVIEW_CRUMB = `<button type="button" class="crumb" data-open-view="overview">Overview</button>`;
 const viewTitle = (view) => (view === "overview" ? "Overview" : group(view).title);
 
 function breadcrumbs(view) {
-  const trail = view === "overview" ? ["Overview"] : view === "integrations" ? ["Integrations"] : view === "setup" ? ["Setup"] : view === "settings" ? ["Settings"] : ["Overview", viewTitle(view)];
+  const trail = view === "overview" ? ["Overview"] : view === "integrations" ? ["Integrations"] : view === "setup" ? ["Setup"] : view === "settings" ? ["Settings"] : [OVERVIEW_CRUMB, viewTitle(view)];
   const last = trail.pop();
-  return `<span>Workspace</span><b>/</b>${trail.map((text) => `<span>${text}</span><b>/</b>`).join("")}<strong>${last}</strong>`;
+  return `<span>Workspace</span><b>/</b>${trail.map((item) => `${item}<b>/</b>`).join("")}<strong>${last}</strong>`;
 }
 
 // Live mode with nothing to list: show an honest error on failure, or keep the dashboard visible
@@ -433,9 +435,13 @@ function healthData(range = state.chartRange) {
 // Live list rows are summaries. The Overview needs the full record of each run it lists
 // (for its stage) and of the latest few (for History); the detail cache keeps them.
 function loadOverviewRecords(records) {
-  if (state.demoMode) return false;
   const latest = [...state.runs].sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at)).slice(0, 6);
-  const wanted = new Set([...latest, ...LISTS.flatMap((list) => groupRuns(list.id, state.runs, records).slice(0, LIST_ROWS))]);
+  return loadRecords(new Set([...latest, ...LISTS.flatMap((list) => groupRuns(list.id, state.runs, records).slice(0, LIST_ROWS))]));
+}
+
+// Fetch the full records of these runs once each, then render; true while any is on its way.
+function loadRecords(wanted) {
+  if (state.demoMode) return false;
   const started = [];
   let pending = false;
   for (const run of wanted) {
@@ -488,19 +494,13 @@ function watchSampleRun() {
   playSampleRun(sample, mockDetails[sample.run_id], { onOpen: open, returnFocus: () => document.querySelector("#profile-trigger-side") });
 }
 
-function safetyPills(records) {
-  const facts = deliveryFacts(state.runs, records, publishModes());
-  if (facts.live == null && facts.dry == null) return "";
-  return `<div class="group-pills" aria-label="Delivery breakdown"><span class="group-pill success"><i aria-hidden="true"></i>${facts.live ?? 0} Live</span><span class="group-pill"><i aria-hidden="true"></i>${facts.dry ?? 0} Dry run</span></div>`;
-}
-
-// A group's own view: its runs beside the selected run's detail, with a way back.
+// A group's own view: its runs beside the selected run's detail. The breadcrumb leads back.
 function groupView(id, records, selected) {
   const meta = group(id);
-  const hasRuns = state.loading || (id === "recent" ? state.runs.length : groupRuns(id, state.runs, records).length);
-  const back = id === "safety" ? "" : `<button type="button" class="back-button" data-open-view="overview">${symbol("arrow-left")}Back to Overview</button>`;
-  const right = id === "safety" ? safetyPills(records) : investigateButton();
-  return `<div class="view-head"><div>${back}<h1 tabindex="-1">${meta.title}</h1><p class="lede">${meta.about}</p></div>${right}</div>${id === "recent" ? "" : cappedNote()}
+  const runs = groupRuns(id, state.runs, records);
+  const hasRuns = state.loading || (id === "recent" ? state.runs.length : runs.length);
+  const right = id === "recent" ? investigateButton() : groupPills(id, runs, records, id === "safety" ? deliveryFacts(state.runs, records, publishModes()) : {});
+  return `<div class="view-head"><div><h1 tabindex="-1">${meta.title}</h1><p class="lede">${meta.about}</p></div>${right}</div>${id === "recent" ? "" : cappedNote()}
     <div class="content-grid ${hasRuns ? "" : "no-detail"}"><div class="group-column">${groupSection(id, records)}</div>${hasRuns ? `<aside class="detail-card" aria-label="Run detail">${detailPanel(selected)}</aside>` : ""}</div>`;
 }
 
@@ -511,8 +511,20 @@ function groupSection(id, records) {
   // A long group stops at the cap, unless the run being read sits below it.
   const limit = id === "recent" || state.showAll || listed.findIndex((run) => run.run_id === state.selectedRunId) >= GROUP_ROWS ? Infinity : GROUP_ROWS;
   const more = listed.length > limit ? `<button type="button" class="more-button" data-action="show-all">Show all ${listed.length}</button>` : "";
-  const row = (run) => runRow(run, inIgnis(records[run.run_id]) ? `${IGNIS_MARK}In the Ignis sandbox` : "");
-  const body = id === "recent" ? recentCard(limit) : id === "safety" ? safetyCard(records, limit) : `<div class="runs-card">${runs.length ? runs.slice(0, limit).map(row).join("") : emptyRuns(state.loading ? "Loading runs…" : meta.empty)}</div>`;
+  const rowNote = (run) => {
+    if (id === "attention") {
+      const reason = run.terminal_reason || records[run.run_id]?.terminal_reason;
+      return esc(reason ? label(reason) : "No reason recorded");
+    }
+    const record = records[run.run_id];
+    if (id === "progress") return `${inIgnis(record) ? IGNIS_MARK : ""}${esc(stageName(run, record))}`;
+    if (id === "review") return esc(reviewNote(run, record));
+    return inIgnis(record) ? `${IGNIS_MARK}In the Ignis sandbox` : "";
+  };
+  const emptyHint = { attention: "Escalated and failed-closed runs appear here when Raphael stops safely or asks for human sign-off.", progress: "Active investigations and sandbox reproductions appear here while Raphael works on a failed deploy.", review: "Validated fixes and draft pull requests appear here once Raphael finishes checking them." }[id] || "";
+  // Only a full record says which stage a run is in.
+  if (id === "progress") loadRecords(runs.filter((run) => run.status === "running").slice(0, limit));
+  const body = id === "recent" ? recentCard(limit) : id === "safety" ? safetyCard(records, limit) : `<div class="runs-card">${runs.length ? runs.slice(0, limit).map((run) => runRow(run, rowNote(run))).join("") : emptyRuns(state.loading ? "Loading runs…" : meta.empty, state.loading ? "" : emptyHint)}</div>`;
   return `<section class="group-section" data-group="${id}" aria-label="${meta.title}">${body}${more}</section>`;
 }
 
@@ -531,7 +543,7 @@ function recentCard(limit) {
   const body = recent.loading ? emptyRuns("Loading runs…")
     : recent.error ? `<div class="empty-state" role="alert"><strong>Couldn’t load these runs</strong><span>${esc(recent.error)}</span><button type="button" class="outline-button small" data-action="apply-run-filters">${icon("refresh")} Try again</button></div>`
     : runs.length ? runs.map((run) => runRow(run)).join("")
-    : `<div class="empty-state"><div>${icon("search")}</div><strong>${filtered || searching ? "No matching runs" : "No runs yet"}</strong><span>${filtered || searching ? "Try a different search or filter." : "Runs appear here once a deploy fails."}</span></div>`;
+    : `<div class="empty-state"><div>${icon("search")}</div><strong>${filtered || searching ? "No matching runs" : "No runs yet"}</strong><span>${filtered || searching ? "Try widening the repository, status, or search filters." : "Runs appear here as soon as a deploy fails on a watched repository."}</span></div>`;
   const more = cursor && !recent.loading && !recent.error ? `<button type="button" class="outline-button small" data-action="load-more" ${recent.loadingMore ? "disabled" : ""}>${recent.loadingMore ? "Loading…" : "Load more runs"}</button>` : "";
   const clear = filtered ? `<button type="button" class="link-button" data-action="clear-run-filters">Clear filters</button>` : "";
   return `<section class="runs-card"><div class="runs-toolbar"><div class="run-filters"><label class="filter-field">Repository<input id="run-repo" placeholder="owner/name or name" value="${esc(state.runFilters.repo)}" autocomplete="off" spellcheck="false"/></label><label class="filter-field">Status<select id="run-status">${statuses}</select></label>${clear}</div><label class="search-box">${icon("search")}<input id="run-search" placeholder="${state.demoMode ? "Search loaded runs" : "Search runs"}" aria-label="${state.demoMode ? "Search loaded runs" : "Search runs"}" value="${esc(state.query)}"/></label></div><div class="run-list">${body}</div><div class="table-footer"><span>${footerNote({ shown: runs.length, total, filtered: filtered || (searching && !state.demoMode), hasMore: Boolean(cursor), searching: searching && state.demoMode })}</span>${more}</div></section>`;
@@ -541,7 +553,7 @@ function safetyCard(records, limit) {
   const facts = deliveryFacts(state.runs, records, publishModes());
   const list = deliveries(state.runs, records);
   const sourceNote = facts.source && facts.source !== "All runs" ? `<p class="capped-note">Counted from ${esc(facts.source)}.</p>` : "";
-  return `<div class="runs-card">${list.length ? list.slice(0, limit).map((item) => runRow(item.run, esc(deliveryNote(item)))).join("") : emptyRuns(state.loading ? "Loading runs…" : "No deliveries recorded yet", state.demoMode || state.loading || !state.runs.length ? "" : "Open a run to load its delivery record.")}</div>${sourceNote}`;
+  return `<div class="runs-card">${list.length ? list.slice(0, limit).map((item) => runRow(item.run, esc(deliveryNote(item)))).join("") : emptyRuns(state.loading ? "Loading runs…" : facts.total ? "No delivery records loaded yet" : "No deliveries recorded yet", state.demoMode || state.loading || !state.runs.length ? "" : "Open a run to load its delivery record.")}</div>${sourceNote}`;
 }
 
 // /v1/metrics counts every run; demo mode counts the sample records instead.
@@ -667,7 +679,7 @@ async function loadMetrics() {
   catch (error) { state.metricsError = error.message || "request failed"; }
   state.metricsLoading = false;
   profileMenu.refresh();
-  if (state.view === "overview") render();
+  if (["overview", "safety"].includes(state.view)) render();
 }
 
 // Live mode: the list rows are summaries, so fetch the full record for the
