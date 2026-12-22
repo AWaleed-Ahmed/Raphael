@@ -39,7 +39,10 @@ export function summarizeMetrics(metrics) {
   };
 }
 
-const stat = (name, value, note) => `<div class="stat"><dt>${esc(name)}</dt><dd>${esc(value)}</dd><span>${esc(note)}</span></div>`;
+const sym = (name) => `<svg class="ph" viewBox="0 0 256 256" aria-hidden="true"><use href="/icons.svg#${name}"></use></svg>`;
+const ZAP = `<svg class="ph" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>`;
+
+const stat = (name, value, note, icon, tone) => `<div class="stat"><div class="stat-icon ${tone}" aria-hidden="true">${icon}</div><div class="stat-body"><dt>${esc(name)}</dt><dd>${esc(value)}</dd><span>${esc(note)}</span></div></div>`;
 
 export function metricsStrip({ metrics = null, error = "", loading = false } = {}) {
   const summary = summarizeMetrics(metrics);
@@ -50,10 +53,10 @@ export function metricsStrip({ metrics = null, error = "", loading = false } = {
   const verdicts = summary.verdicts ? `${count(summary.accepted)} accepted · ${count(summary.edited)} edited · ${count(summary.rejected)} rejected` : "No verdicts recorded yet";
   const share = summary.runs ? `${Math.round((summary.fixes / summary.runs) * 100)}% of all runs` : "No runs yet";
   return `<dl class="stat-strip" aria-label="Workspace totals">${[
-    stat("Runs", count(summary.runs), `${count(summary.patchAttempts)} patch attempts`),
-    stat("Fixes ready", count(summary.fixes), share),
-    stat("Needed a person", count(summary.needsPerson), `${count(summary.escalated)} escalated · ${count(summary.failed)} failed closed`),
-    stat("Average run time", summary.duration || "None yet", summary.duration ? "Start to last update" : "No finished runs"),
+    stat("Runs", count(summary.runs), `${count(summary.patchAttempts)} patch attempts`, sym("cube"), "accent"),
+    stat("Fixes ready", count(summary.fixes), share, ZAP, "accent"),
+    stat("Needed a person", count(summary.needsPerson), `${count(summary.escalated)} escalated · ${count(summary.failed)} failed closed`, sym("user"), "risk"),
+    stat("Average run time", summary.duration || "None yet", summary.duration ? "Start to last update" : "No finished runs", sym("clock-counter-clockwise"), "attention"),
   ].join("")}</dl><p class="stat-note">Verdicts: ${verdicts}${error ? ` · <button type="button" class="link-button" data-action="reload-metrics">Couldn’t refresh, try again</button>` : ""}</p>`;
 }
 
