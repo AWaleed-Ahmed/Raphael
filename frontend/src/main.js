@@ -4,7 +4,7 @@ import { renderRunSections } from "./run-detail-sections.js";
 import "./run-detail.css";
 import { createTooltips, loadCollapsed, saveCollapsed } from "./sidebar.js";
 import { createProfileMenu, demoMetrics } from "./profile-menu.js";
-import { feedMarkup, listsMarkup, LISTS, LIST_ROWS, storyFeed, GROUPS, deliveries, deliveryFacts, deliveryNote, group, groupRuns, groupCounts, groupIcon, groupPills, inIgnis, parseView, shortCount, symbol, viewHash } from "./overview.js";
+import { feedMarkup, listsMarkup, LISTS, LIST_ROWS, storyFeed, GROUPS, deliveries, deliveryFacts, deliveryNote, group, groupRuns, groupCounts, groupIcon, groupPills, inIgnis, parseView, shortCount, stageName, symbol, viewHash } from "./overview.js";
 import { autoRange, demoHistory, healthBody, healthCard, healthSeries, mountHealth, RANGES } from "./deploy-health.js";
 import { playSampleRun } from "./sample-run.js";
 import { createIntegrations } from "./integrations.js";
@@ -435,9 +435,13 @@ function healthData(range = state.chartRange) {
 // Live list rows are summaries. The Overview needs the full record of each run it lists
 // (for its stage) and of the latest few (for History); the detail cache keeps them.
 function loadOverviewRecords(records) {
-  if (state.demoMode) return false;
   const latest = [...state.runs].sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at)).slice(0, 6);
-  const wanted = new Set([...latest, ...LISTS.flatMap((list) => groupRuns(list.id, state.runs, records).slice(0, LIST_ROWS))]);
+  return loadRecords(new Set([...latest, ...LISTS.flatMap((list) => groupRuns(list.id, state.runs, records).slice(0, LIST_ROWS))]));
+}
+
+// Fetch the full records of these runs once each, then render; true while any is on its way.
+function loadRecords(wanted) {
+  if (state.demoMode) return false;
   const started = [];
   let pending = false;
   for (const run of wanted) {
@@ -495,8 +499,9 @@ function groupView(id, records, selected) {
   const meta = group(id);
   const runs = groupRuns(id, state.runs, records);
   const hasRuns = state.loading || (id === "recent" ? state.runs.length : runs.length);
-  const back = id === "attention" ? "" : `<button type="button" class="back-button" data-open-view="overview">${symbol("arrow-left")}Back to Overview</button>`;
-  const right = id === "attention" ? groupPills(id, runs) : investigateButton();
+  const redesigned = ["attention", "progress"].includes(id);
+  const back = redesigned ? "" : `<button type="button" class="back-button" data-open-view="overview">${symbol("arrow-left")}Back to Overview</button>`;
+  const right = redesigned ? groupPills(id, runs, records) : investigateButton();
   return `<div class="view-head"><div>${back}<h1 tabindex="-1">${meta.title}</h1><p class="lede">${meta.about}</p></div>${right}</div>${id === "recent" ? "" : cappedNote()}
     <div class="content-grid ${hasRuns ? "" : "no-detail"}"><div class="group-column">${groupSection(id, records)}</div>${hasRuns ? `<aside class="detail-card" aria-label="Run detail">${detailPanel(selected)}</aside>` : ""}</div>`;
 }
@@ -513,9 +518,13 @@ function groupSection(id, records) {
       const reason = run.terminal_reason || records[run.run_id]?.terminal_reason;
       return esc(reason ? label(reason) : "No reason recorded");
     }
-    return inIgnis(records[run.run_id]) ? `${IGNIS_MARK}In the Ignis sandbox` : "";
+    const record = records[run.run_id];
+    if (id === "progress") return `${inIgnis(record) ? IGNIS_MARK : ""}${esc(stageName(run, record))}`;
+    return inIgnis(record) ? `${IGNIS_MARK}In the Ignis sandbox` : "";
   };
-  const emptyHint = id === "attention" ? "Escalated and failed-closed runs appear here when Raphael stops safely or asks for human sign-off." : "";
+  const emptyHint = { attention: "Escalated and failed-closed runs appear here when Raphael stops safely or asks for human sign-off.", progress: "Active investigations and sandbox reproductions appear here while Raphael works on a failed deploy." }[id] || "";
+  // Only a full record says which stage a run is in.
+  if (id === "progress") loadRecords(runs.filter((run) => run.status === "running").slice(0, limit));
   const body = id === "recent" ? recentCard(limit) : id === "safety" ? safetyCard(records, limit) : `<div class="runs-card">${runs.length ? runs.slice(0, limit).map((run) => runRow(run, rowNote(run))).join("") : emptyRuns(state.loading ? "Loading runs…" : meta.empty, state.loading ? "" : emptyHint)}</div>`;
   return `<section class="group-section" data-group="${id}" aria-label="${meta.title}">${body}${more}</section>`;
 }

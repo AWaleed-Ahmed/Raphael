@@ -87,3 +87,11 @@ test("Needs attention pills count each outcome and never show a zero", () => {
   assert.ok(!groupPills("attention", [run("a", "failed_closed")]).includes("Escalated"));
   assert.equal(groupPills("attention", []), "");
 });
+
+test("the sandbox pill waits for every running run's record and wears the Ignis logo", () => {
+  const progress = groupRuns("progress", [...runs, run("h", "running")], records);
+  assert.doesNotMatch(groupPills("progress", progress, records), /In Ignis sandbox/);
+  const html = groupPills("progress", progress, { ...records, h: { status: "running", current_node: "diagnose" } });
+  assert.match(html, /ignis-logo-white\.png[^>]*>1 In Ignis sandbox/);
+  assert.match(html, /1 Waiting to start/);
+});
