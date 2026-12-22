@@ -168,14 +168,20 @@ function listRow(id, run, record, ago) {
 
 const skeleton = (count, classes) => `<ul class="${classes}" aria-hidden="true">${"<li><span class=\"ov-skeleton\"></span></li>".repeat(count)}</ul>`;
 
-export function listsMarkup({ runs, records = {}, loading = false, ago }) {
+// Nothing waits on a person: no stopped run and no fix to review. Silent while that is not
+// certain, i.e. with no runs, only the newest runs loaded, or a refresh that failed.
+export const nothingNeedsYou = ({ runs, capped = false, stale = false }) =>
+  runs.length > 0 && !capped && !stale && !groupRuns("attention", runs).length && !groupRuns("review", runs).length;
+
+// `calm`: the page header already says nothing needs you, so the list doesn't repeat it.
+export function listsMarkup({ runs, records = {}, loading = false, calm = false, ago }) {
   const waiting = loading && !runs.length;
   return LISTS.map((list) => {
     const found = groupRuns(list.id, runs, records);
     const all = !waiting && found.length ? `<button type="button" class="ov-all" data-open-view="${list.id}" aria-label="See all ${found.length} in ${esc(group(list.id).title)}">See all ${found.length}</button>` : "";
     const body = waiting ? skeleton(2, "ov-rows")
       : found.length ? `<ul class="ov-rows">${found.slice(0, LIST_ROWS).map((run) => listRow(list.id, run, records[run.run_id], ago)).join("")}</ul>`
-      : `<p class="ov-quiet">${list.empty}</p>`;
+      : `<p class="ov-quiet">${calm && list.id === "attention" ? "No escalated or failed-closed runs" : list.empty}</p>`;
     return `<section class="ov-list" data-list="${list.id}" aria-labelledby="list-${list.id}"><header><h2 id="list-${list.id}">${list.mark || ""}${list.title}</h2>${all}</header>${body}</section>`;
   }).join("");
 }
