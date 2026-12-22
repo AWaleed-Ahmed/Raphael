@@ -25,6 +25,21 @@ export function noRunsCard({ appSlug = "", externalIcon = "", connectHref = "#in
   return `<section class="install-card live-state"><h1>No runs yet</h1><p class="lede">${lede}</p><ol class="install-steps"><li>${ignisStep}</li><li>${appStep}</li></ol>${actions}</section>`;
 }
 
+// Zero runs in live mode: compact inline banner so the dashboard stays visible underneath.
+export function noRunsBanner({ appSlug = "", externalIcon = "", connectHref = "#integrations", ignisConnected = false, appInstalled = false } = {}) {
+  const install = appSlug && !appInstalled ? `<a class="outline-button small" href="https://github.com/apps/${encodeURIComponent(appSlug)}/installations/new" target="_blank" rel="noreferrer">Install GitHub App ${externalIcon}</a>` : "";
+  const connect = ignisConnected ? "" : `<a class="primary-button small" href="${connectHref}">${IGNIS} Connect Ignis</a>`;
+  const message = ignisConnected && appInstalled
+    ? "Everything is set up. Runs appear here after a deploy fails on a repository Raphael can see."
+    : ignisConnected
+      ? "Install the GitHub App on the repositories Raphael should watch."
+      : appInstalled
+        ? "Connect Ignis so Raphael can reproduce and validate fixes in your sandbox."
+        : "Connect Ignis and install the GitHub App so Raphael can investigate failed deploys.";
+  const actions = connect || install ? `<div class="install-actions">${connect}${install}</div>` : "";
+  return `<section class="empty-run-banner live-state" aria-label="Getting started"><div class="empty-run-banner-copy"><strong>No runs yet</strong><span>${message}</span></div>${actions}</section>`;
+}
+
 // A refresh failed after runs had loaded: keep the real runs, say they may be stale.
 export function staleNote(message = "") {
   return `<p class="live-state-note" role="status">Couldn’t refresh${message ? `: ${esc(message)}` : ""}. These runs may be out of date. <button type="button" class="link-button" data-action="refresh">Try again</button></p>`;
