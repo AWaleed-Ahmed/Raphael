@@ -133,7 +133,9 @@ async def intake_job(request: Request) -> JSONResponse:
 
 async def receive_result(request: Request) -> JSONResponse:
     try:
-        principal = principal_from_request(request.headers.get("authorization"), "connector")
+        principal = principal_from_request(
+            request.headers.get("authorization"), "connector", headers=request.headers
+        )
         envelope = await _json_body(request)
         get_schemas().validate_envelope(envelope)
         job_id = envelope.get("payload", {}).get("job_id")
@@ -205,7 +207,9 @@ async def submit_tenant_job(request: Request) -> JSONResponse:
 
 async def next_tenant_job(request: Request) -> JSONResponse:
     try:
-        principal = principal_from_request(request.headers.get("authorization"), "connector")
+        principal = principal_from_request(
+            request.headers.get("authorization"), "connector", headers=request.headers
+        )
         if request.path_params["tenant_id"] != principal.tenant_id:
             return JSONResponse({"valid": False, "error": "tenant does not match bearer token"}, status_code=403)
         await _reap_on_request(request)
@@ -222,7 +226,9 @@ async def next_tenant_job(request: Request) -> JSONResponse:
 
 async def renew_tenant_job_lease(request: Request) -> JSONResponse:
     try:
-        principal = principal_from_request(request.headers.get("authorization"), "connector")
+        principal = principal_from_request(
+            request.headers.get("authorization"), "connector", headers=request.headers
+        )
         if request.path_params["tenant_id"] != principal.tenant_id:
             return JSONResponse({"valid": False, "error": "tenant does not match bearer token"}, status_code=403)
         ownership = await asyncio.to_thread(

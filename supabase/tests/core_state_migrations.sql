@@ -36,6 +36,11 @@ select pg_temp.check_result('github identifiers are 64-bit',
    where table_schema = 'raphael_core'
      and column_name in ('github_account_id', 'installation_id', 'github_user_id', 'created_by')));
 
+select pg_temp.check_result('connectors table has heartbeat columns',
+  (select count(*) = 3 from information_schema.columns
+   where table_schema = 'raphael_core' and table_name = 'connectors'
+     and column_name in ('connector_version', 'contracts_version', 'last_poll_at')));
+
 -- Behavior: an upsert-and-read round trip works for the service connection.
 insert into raphael_core.runs (run_id, tenant_id, status, updated_at, payload)
 values ('qualification-run', 't1', 'running', '2026-11-29T00:00:00Z', '{"run_id": "qualification-run"}');

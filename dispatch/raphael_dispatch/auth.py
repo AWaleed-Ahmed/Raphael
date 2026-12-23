@@ -31,12 +31,28 @@ class Principal:
         return all(state.get(key) == value for key, value in self.ownership.items())
 
 
-def principal_from_request(authorization: str | None, role: str) -> Principal:
-    from raphael_agent.identity import CONNECTOR_PREFIX, IdentityStore, open_identity_store, db_only
+def extract_connector_heartbeat(headers: Any) -> dict[str, str | None]:
+    """Read and validate Ignis heartbeat headers; invalid values are ignored."""
+    from raphael_agent.identity import sanitize_heartbeat_header
+
+    if headers is None:
+        return {}
+    return {
+        "connector_version": sanitize_heartbeat_header(headers.get("x-ignis-version")),
+        "contracts_version": sanitize_heartbeat_header(headers.get("x-ignis-contracts-version")),
+        "last_poll_at": sanitize_heartbeat_header(headers.get("x-ignis-last-poll-at")),
+    }
+
+
+def principal_from_request(
+    authorization: str | None, role: str, *, headers: Any = None
+) -> Principal:
+    from raphael_agent.identity import CONNECTOR_PREFIX, open_identity_store, db_only
 
     bearer = authorization[7:] if authorization and authorization.startswith("Bearer ") else ""
     if bearer.startswith(CONNECTOR_PREFIX):
-        claims = open_identity_store().connector_principal(bearer)
+        heartbeat = extract_connector_heartbeat(headers) if role == "connector" else {}
+        claims = open_identity_store().connector_principal(bearer, **heartbeat)
         if claims is None:
             raise AuthError("invalid token or role")
         if role != "connector":

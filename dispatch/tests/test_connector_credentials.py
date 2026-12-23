@@ -94,3 +94,69 @@ def test_db_mode_rejects_env_tokens_and_keeps_legacy_closed(setup, monkeypatch):
     assert client.get("/v1/tenants/gh-100/jobs/next", headers=bearer(token)).status_code == 200
     monkeypatch.delenv("RAPHAEL_DISPATCH_TOKENS")
     assert client.post("/v1/jobs", json=job("gh-100")).status_code == 403
+
+
+def test_poll_and_lease_renewal_record_ignis_heartbeat_headers(setup, tmp_path, monkeypatch):
+    from raphael_agent.http_api.app import create_app as create_agent_app
+
+    client, store = setup
+    store.set_tenant_repos("gh-100", ["acme/api"])
+    session = store.create_session(7, "octo", {"gh-100": "operator"})
+    monkeypatch.setenv("RAPHAEL_AGENT_DATA_DIR", str(tmp_path))
+    agent = TestClient(create_agent_app())
+
+    cid, token = store.create_connector("gh-100", label="k8s-sandbox")
+    # First poll sends version and contracts headers without last-poll-at.
+    first = client.get(
+        "/v1/tenants/gh-100/jobs/next",
+        headers={
+            **bearer(token),
+            "X-Ignis-Version": "0.1.0",
+            "X-Ignis-Contracts-Version": "1.6.2",
+        },
+    )
+    assert first.status_code == 200
+    row = agent.get("/v1/connectors", headers=bearer(session)).json()["connectors"][0]
+    assert row["connector_id"] == cid
+    assert row["connector_version"] == "0.1.0"
+    assert row["contracts_version"] == "1.6.2"
+    assert row["last_poll_at"] is None
+    assert row["contracts_compatible"] is True
+
+    # Subsequent poll sends last-poll-at; malformed headers are ignored without failing the poll.
+    second = client.get(
+        "/v1/tenants/gh-100/jobs/next",
+        headers={
+            **bearer(token),
+            "X-Ignis-Version": "bad version with spaces",
+            "X-Ignis-Contracts-Version": "x" * 65,
+            "X-Ignis-Last-Poll-At": "2026-12-22T20:05:00Z",
+        },
+    )
+    assert second.status_code == 200
+    row = agent.get("/v1/connectors", headers=bearer(session)).json()["connectors"][0]
+    assert row["connector_version"] == "0.1.0"
+    assert row["contracts_version"] == "1.6.2"
+    assert row["last_poll_at"] == "2026-12-22T20:05:00Z"
+
+    # Lease renewal also accepts updated heartbeat headers.
+    queued = job("gh-100")
+    assert client.post("/v1/tenants/gh-100/jobs", headers=bearer("producer-acme"), json=queued).status_code == 202
+    claimed = client.get("/v1/tenants/gh-100/jobs/next", headers=bearer(token)).json()
+    claim = claimed["claim"]
+    renewed = client.post(
+        f"/v1/tenants/gh-100/jobs/{queued['job_id']}/lease",
+        headers={
+            **bearer(token),
+            "X-Ignis-Version": "0.2.0",
+            "X-Ignis-Contracts-Version": "1.5.0",
+            "X-Ignis-Last-Poll-At": "2026-12-22T20:06:00Z",
+        },
+        json={"action_id": claim["action_id"], "claim_id": claim["claim_id"], "renewal_sequence": 1},
+    )
+    assert renewed.status_code == 200
+    row = agent.get("/v1/connectors", headers=bearer(session)).json()["connectors"][0]
+    assert row["connector_version"] == "0.2.0"
+    assert row["contracts_version"] == "1.5.0"
+    assert row["last_poll_at"] == "2026-12-22T20:06:00Z"
+    assert row["contracts_compatible"] is False

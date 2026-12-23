@@ -2,6 +2,8 @@
 // create with a one-time token, revoke) and the webhook sources, whose status comes
 // from the loaded runs because the core has no config API.
 
+import { RECENT_CHECK_IN_MS } from "./watch-state.js";
+
 const MAX_LABEL = 64;
 const MAX_ACTIVE = 10;
 const DOCS = "https://github.com/AWaleed-Ahmed/Raphael/blob/main";
@@ -91,10 +93,42 @@ function randomHex(bytes) {
   return Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (value) => value.toString(16).padStart(2, "0")).join("");
 }
 
+const stripVersionPrefix = (value) => String(value ?? "").trim().replace(/^contracts-/, "").replace(/^v/, "");
+
+export function connectorStatus(item, now = Date.now()) {
+  if (item.revoked_at) return { label: "Revoked", tone: "muted" };
+  if (!item.last_used_at) return { label: "Not seen yet", tone: "muted" };
+  if (item.contracts_compatible === false) return { label: "Incompatible", tone: "danger" };
+  const seen = Date.parse(item.last_used_at);
+  if (Number.isFinite(seen) && now - seen <= RECENT_CHECK_IN_MS) return { label: "Connected", tone: "success" };
+  return { label: "Not seen recently", tone: "muted" };
+}
+
+export function connectorFact(item, ago) {
+  const parts = [
+    item.revoked_at ? `Revoked ${day(item.revoked_at)}`
+      : item.last_used_at ? `Last seen ${ago(item.last_used_at)}`
+      : `Created ${day(item.created_at)}`,
+  ];
+  if (item.connector_version) parts.push(`Ignis v${stripVersionPrefix(item.connector_version)}`);
+  if (item.contracts_version) {
+    const version = stripVersionPrefix(item.contracts_version);
+    if (item.contracts_compatible === true) {
+      parts.push(`contracts v${version} (compatible)`);
+    } else if (item.contracts_compatible === false) {
+      const core = item.core_contracts_version ? stripVersionPrefix(item.core_contracts_version) : "";
+      parts.push(core ? `contracts v${version} (incompatible with core v${core})` : `contracts v${version} (incompatible)`);
+    } else {
+      parts.push(`contracts v${version}`);
+    }
+  }
+  return parts.join(" · ");
+}
+
 const DEMO_CONNECTORS = [
-  { connector_id: "conn_demo01a2b3c4d5", label: "laptop ignis", created_at: "2026-08-12T09:14:00Z", last_used_at: "2026-08-17T07:58:00Z", revoked_at: null },
-  { connector_id: "conn_demo9f8e7d6c5b", label: "ci runner", created_at: "2026-08-02T16:40:00Z", last_used_at: null, revoked_at: null },
-  { connector_id: "conn_demo001122334a", label: "old workstation", created_at: "2026-07-20T11:05:00Z", last_used_at: "2026-07-29T18:22:00Z", revoked_at: "2026-08-01T10:00:00Z" },
+  { connector_id: "conn_demo01a2b3c4d5", label: "laptop ignis", created_at: "2026-08-12T09:14:00Z", last_used_at: "2026-08-17T07:58:00Z", revoked_at: null, connector_version: "0.1.0", contracts_version: "1.6.2", last_poll_at: "2026-08-17T07:57:00Z", contracts_compatible: true, core_contracts_version: "contracts-v1.6.2" },
+  { connector_id: "conn_demo9f8e7d6c5b", label: "ci runner", created_at: "2026-08-02T16:40:00Z", last_used_at: null, revoked_at: null, connector_version: null, contracts_version: null, last_poll_at: null, contracts_compatible: null, core_contracts_version: "contracts-v1.6.2" },
+  { connector_id: "conn_demo001122334a", label: "old workstation", created_at: "2026-07-20T11:05:00Z", last_used_at: "2026-07-29T18:22:00Z", revoked_at: "2026-08-01T10:00:00Z", connector_version: "0.1.0", contracts_version: "1.5.0", last_poll_at: "2026-07-29T18:21:00Z", contracts_compatible: false, core_contracts_version: "contracts-v1.6.2" },
 ];
 
 // Demo mode keeps connectors in memory and mirrors the core's rules.
@@ -105,7 +139,7 @@ export function demoConnectorApi(seed = DEMO_CONNECTORS) {
     async create(label) {
       if (label.length > MAX_LABEL) throw apiError("label must be a string of at most 64 characters", 400);
       if (rows.filter((row) => !row.revoked_at).length >= MAX_ACTIVE) throw apiError("active connector limit reached; revoke one first", 409);
-      const row = { connector_id: `conn_${randomHex(8)}`, label, created_at: new Date().toISOString(), last_used_at: null, revoked_at: null };
+      const row = { connector_id: `conn_${randomHex(8)}`, label, created_at: new Date().toISOString(), last_used_at: null, revoked_at: null, connector_version: null, contracts_version: null, last_poll_at: null, contracts_compatible: null, core_contracts_version: "contracts-v1.6.2" };
       rows.unshift(row);
       return { connector_id: row.connector_id, label, token: `rc_demo_${randomHex(24)}` };
     },
@@ -172,16 +206,15 @@ export function createIntegrations({ request, demo, api = demo ? demoConnectorAp
 
   const live = () => state.items.filter((item) => !item.revoked_at);
 
-  function connectorRow(item, ago) {
+  function connectorRow(item, ago, now) {
     const revoked = Boolean(item.revoked_at);
-    const [badge, tone, fact] = revoked ? ["Revoked", "muted", `Revoked ${day(item.revoked_at)}`]
-      : item.last_used_at ? ["Active", "success", `Last seen ${ago(item.last_used_at)}`]
-      : ["Not seen yet", "muted", `Created ${day(item.created_at)}`];
+    const { label: badge, tone } = connectorStatus(item, now);
+    const fact = connectorFact(item, ago);
     const revoke = revoked ? "" : `<button type="button" class="int-quiet" data-connector-revoke="${esc(item.connector_id)}" aria-label="Revoke ${esc(nameOf(item))}" ${canOperate() ? "" : "disabled"}>Revoke</button>`;
-    return `<li class="int-row int-connector ${revoked ? "revoked" : ""}"><span class="int-mark">${IGNIS}</span><span class="int-text"><strong title="${esc(nameOf(item))} · ${esc(item.connector_id)}">${esc(nameOf(item))}</strong><span>${esc(fact)}</span></span><span class="status-badge ${tone}"><span class="status-dot"></span>${badge}</span><span class="int-action">${revoke}</span></li>`;
+    return `<li class="int-row int-connector ${revoked ? "revoked" : ""}"><span class="int-mark">${IGNIS}</span><span class="int-text"><strong title="${esc(nameOf(item))} · ${esc(item.connector_id)}">${esc(nameOf(item))}</strong><span title="${esc(fact)}">${esc(fact)}</span></span><span class="status-badge ${tone}"><span class="status-dot"></span>${badge}</span><span class="int-action">${revoke}</span></li>`;
   }
 
-  function connectorsSection(ago) {
+  function connectorsSection(ago, now) {
     const active = live();
     const revoked = state.items.filter((item) => item.revoked_at);
     const atLimit = active.length >= MAX_ACTIVE;
@@ -192,8 +225,8 @@ export function createIntegrations({ request, demo, api = demo ? demoConnectorAp
     if (state.status === "error") body = `<div class="int-empty" role="alert"><strong>Connectors couldn’t be loaded</strong><p>${esc(sentence(state.error))}</p><button type="button" class="outline-button small" data-connector-reload>Try again</button></div>`;
     else if (!ready) body = `<ul class="int-list" aria-hidden="true">${`<li class="int-row int-connector int-skeleton"></li>`.repeat(2)}</ul>`;
     else if (!active.length) body = `<div class="int-empty">${IGNIS}<strong>${revoked.length ? "No active connector" : "No connectors yet"}</strong><p>Connect Ignis so Raphael can reproduce failures in your sandbox.</p>${connect("primary-button", "Connect Ignis")}</div>`;
-    else body = `<ul class="int-list">${active.map((item) => connectorRow(item, ago)).join("")}</ul>`;
-    const history = ready && revoked.length ? `<button type="button" class="int-quiet int-history" data-connector-history aria-expanded="${state.showRevoked}">${state.showRevoked ? "Hide" : "Show"} ${revoked.length} revoked</button><ul class="int-list" data-revoked ${state.showRevoked ? "" : "hidden"}>${revoked.map((item) => connectorRow(item, ago)).join("")}</ul>` : "";
+    else body = `<ul class="int-list">${active.map((item) => connectorRow(item, ago, now)).join("")}</ul>`;
+    const history = ready && revoked.length ? `<button type="button" class="int-quiet int-history" data-connector-history aria-expanded="${state.showRevoked}">${state.showRevoked ? "Hide" : "Show"} ${revoked.length} revoked</button><ul class="int-list" data-revoked ${state.showRevoked ? "" : "hidden"}>${revoked.map((item) => connectorRow(item, ago, now)).join("")}</ul>` : "";
     const notes = [
       canOperate() ? "" : `View only. Connecting and revoking need the operator role on ${workspace()}.`,
       ready && atLimit ? `All ${MAX_ACTIVE} connector slots are in use. Revoke one to add another.` : "",
@@ -211,7 +244,7 @@ export function createIntegrations({ request, demo, api = demo ? demoConnectorAp
       <div class="int-setup" id="setup-${source.id}" ${open ? "" : "inert"}><div><dl><div><dt>Endpoint</dt><dd><code>POST ${source.path}</code></dd></div><div><dt>Auth</dt><dd>${source.auth}</dd></div>${source.setup ? `<div><dt>Setup</dt><dd>${source.setup}</dd></div>` : ""}</dl>${source.reminder ? `<p class="int-reminder">${symbol("warning")}<span>${source.reminder}</span></p>` : ""}<a href="${source.doc.href}" target="_blank" rel="noreferrer">${source.doc.name}${symbol("arrow-up-right")}</a></div></div></li>`;
   }
 
-  function view({ runs = [], loading = false, unavailable = false, capped = false, ago }) {
+  function view({ runs = [], loading = false, unavailable = false, capped = false, ago, now = Date.now() }) {
     const waiting = loading && !runs.length;
     const sources = sourceStatus(runs);
     // Said under the rows, so arriving after the runs it pushes nothing down.
@@ -219,7 +252,7 @@ export function createIntegrations({ request, demo, api = demo ? demoConnectorAp
       : !sources.some((source) => source.connected) ? "No events from any source yet. Open one to set it up."
       : capped ? "Based on the 100 most recent runs." : "";
     return `<div class="int-page"><div class="welcome-row"><div><h1 tabindex="-1">Integrations</h1><p class="lede int-lede" aria-live="polite">${headline(state, sources, { loading: waiting, unavailable })}</p></div></div>
-      ${connectorsSection(ago)}
+      ${connectorsSection(ago, now)}
       <section class="int-section" aria-labelledby="int-sources"><header><div><h2 id="int-sources">Sources</h2></div></header><ul class="int-list int-sources">${sources.map((source) => sourceRow(source, ago, { loading: waiting, unavailable })).join("")}</ul>${quiet ? `<p class="int-note int-foot">${quiet}</p>` : ""}</section></div>`;
   }
 
