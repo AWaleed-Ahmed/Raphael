@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { JSDOM } from "jsdom";
 import {
-  CONNECTED_WINDOW_MS,
   connectorFact,
   connectorStatus,
   createIntegrations,
@@ -10,6 +9,7 @@ import {
   headline,
   sourceStatus,
 } from "../src/integrations.js";
+import { RECENT_CHECK_IN_MS } from "../src/watch-state.js";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost:3000" });
 Object.assign(globalThis, { window: dom.window, document: dom.window.document, localStorage: dom.window.localStorage });
@@ -161,13 +161,13 @@ test("sources expand in place and the GitHub row carries the App reminder", asyn
   assert.equal(main.querySelector("input"), null, "the page never asks for a provider key");
 });
 
-test("connectors show version, contract compatibility and a Connected badge within two minutes", async () => {
+test("connectors show version, contract compatibility and a Connected badge for as long as the Overview calls Ignis connected", async () => {
   const now = Date.parse("2026-12-22T20:00:00Z");
-  const recent = new Date(now - 30_000).toISOString();
-  const stale = new Date(now - CONNECTED_WINDOW_MS - 1_000).toISOString();
+  const recent = new Date(now - RECENT_CHECK_IN_MS + 1_000).toISOString();
+  const stale = new Date(now - RECENT_CHECK_IN_MS - 1_000).toISOString();
 
   assert.deepEqual(connectorStatus(row({ last_used_at: recent, contracts_compatible: true }), now), { label: "Connected", tone: "success" });
-  assert.deepEqual(connectorStatus(row({ last_used_at: stale, contracts_compatible: true }), now), { label: "Idle", tone: "muted" });
+  assert.deepEqual(connectorStatus(row({ last_used_at: stale, contracts_compatible: true }), now), { label: "Not seen recently", tone: "muted" });
   assert.deepEqual(connectorStatus(row({ last_used_at: recent, contracts_compatible: false }), now), { label: "Incompatible", tone: "danger" });
   assert.deepEqual(connectorStatus(row({ last_used_at: null }), now), { label: "Not seen yet", tone: "muted" });
   assert.deepEqual(connectorStatus(row({ last_used_at: recent, revoked_at: recent }), now), { label: "Revoked", tone: "muted" });
@@ -191,5 +191,5 @@ test("connectors show version, contract compatibility and a Connected badge with
   assert.match(rows[0].textContent, /prod sandbox.*Ignis v0\.1\.0.*contracts v1\.6\.2 \(compatible\).*Connected/);
   assert.match(rows[1].textContent, /old sandbox.*Ignis v0\.0\.9.*contracts v1\.5\.0 \(incompatible with core v1\.6\.2\).*Incompatible/);
   assert.ok(rows[1].querySelector(".status-badge.danger"));
-  assert.match(rows[2].textContent, /quiet sandbox.*Idle/);
+  assert.match(rows[2].textContent, /quiet sandbox.*Not seen recently/);
 });

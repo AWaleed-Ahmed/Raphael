@@ -585,6 +585,8 @@ window.addEventListener("hashchange", () => {
   if (next !== "settings") state.settings.token = null;
   state.view = next;
   state.showAll = false;
+  // Its badges are about now, so opening the page asks again rather than showing an old list.
+  if (next === "integrations" && integrations.state.status === "ready") integrations.load({ quiet: true });
   render();
   state.animateView = false;
   document.querySelector(".main-content").scrollTop = 0;
@@ -1021,7 +1023,7 @@ async function refreshSetup() {
     render();
     return;
   }
-  if (state.view === "setup") integrations.load({ quiet: true });
+  if (state.view === "setup" || state.view === "integrations") integrations.load({ quiet: true });
   refreshWatch();
 }
 

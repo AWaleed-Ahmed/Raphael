@@ -89,7 +89,7 @@
 
 /* Narrow rows drop the badge under the name rather than squeezing it. */
 @media (max-width: 720px) {
-  .int-connector { grid-template-columns: 40px minmax(0, 1fr) auto; grid-template-rows: auto auto; height: 104px; row-gap: var(--space-1); }
+  .int-connector { grid-template-columns: 40px minmax(0, 1fr) auto; grid-template-rows: auto auto; height: auto; min-height: 104px; row-gap: var(--space-1); }
   .int-connector .int-mark { grid-row: span 2; align-self: start; }
   .int-connector .status-badge { grid-column: 2; grid-row: 2; }
   .int-connector .int-action { grid-column: 3; grid-row: 1 / span 2; }

@@ -2,6 +2,8 @@
 // create with a one-time token, revoke) and the webhook sources, whose status comes
 // from the loaded runs because the core has no config API.
 
+import { RECENT_CHECK_IN_MS } from "./watch-state.js";
+
 const MAX_LABEL = 64;
 const MAX_ACTIVE = 10;
 const DOCS = "https://github.com/AWaleed-Ahmed/Raphael/blob/main";
@@ -91,9 +93,6 @@ function randomHex(bytes) {
   return Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (value) => value.toString(16).padStart(2, "0")).join("");
 }
 
-// Ignis polls every 10s when busy and backs off to 60s when idle; under 2 minutes counts as Connected.
-export const CONNECTED_WINDOW_MS = 2 * 60_000;
-
 const stripVersionPrefix = (value) => String(value ?? "").trim().replace(/^contracts-/, "").replace(/^v/, "");
 
 export function connectorStatus(item, now = Date.now()) {
@@ -101,8 +100,8 @@ export function connectorStatus(item, now = Date.now()) {
   if (!item.last_used_at) return { label: "Not seen yet", tone: "muted" };
   if (item.contracts_compatible === false) return { label: "Incompatible", tone: "danger" };
   const seen = Date.parse(item.last_used_at);
-  if (Number.isFinite(seen) && now - seen <= CONNECTED_WINDOW_MS) return { label: "Connected", tone: "success" };
-  return { label: "Idle", tone: "muted" };
+  if (Number.isFinite(seen) && now - seen <= RECENT_CHECK_IN_MS) return { label: "Connected", tone: "success" };
+  return { label: "Not seen recently", tone: "muted" };
 }
 
 export function connectorFact(item, ago) {
