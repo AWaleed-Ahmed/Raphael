@@ -1,80 +1,125 @@
 # Contributing to Raphael
 
-Start with [handoff.md](handoff.md): it maps the two repositories, verified
-capabilities, current release pins, open tasks, and safe parallel work.
-[prd.md](prd.md) defines the product; [CODING_RULE.md](CODING_RULE.md) defines
-the safety and coding rules. The public executor lives in
-[Ignis](https://github.com/AWaleed-Ahmed/Ignis), not inside this checkout.
+Thanks for helping. You do not need a Kubernetes cluster, an API key or any
+production access for most issues.
 
-## Setup
+Found a security problem? Please don't open an issue. Report it
+[privately](SECURITY.md).
 
-Use the [canonical pilot installation](docs/pilot-install.md) for prerequisites,
-Git authentication, the verified source pair, editable package installation,
-locked Ignis build and combined service startup. It explicitly loads the
-operator's environment; Python does not automatically read `.env`.
+## Pick an issue
 
-Use a clean checkout for that release pair and preserve existing work. For
-feature development, branch from current main; check its `CONTRACTS_VERSION`
-and workflow runtime references before using another executor. Do not change
-pins merely to match an older local installation. The [release roadmap](docs/release-milestones-2026-10-18.md)
-separates shipped behavior from acceptance still required.
+1. Look for [`good first issue`](https://github.com/AWaleed-Ahmed/Raphael/labels/good%20first%20issue)
+   or [`help wanted`](https://github.com/AWaleed-Ahmed/Raphael/labels/help%20wanted).
+2. Comment on it to say you'd like to take it, and how you plan to solve it.
+   A maintainer will assign it to you. Please wait for that before you start.
+3. Take one issue at a time. If you get stuck, ask in the issue. If an issue has
+   been quiet for 7 days, we may offer it to someone else.
 
-## Checks before a PR
+Want to work on something that has no issue yet? Open one first, so nobody
+spends time on a change that doesn't fit.
 
-From the Raphael root with the venv active:
+## Set up
 
-```bash
-(cd agent && TMPDIR=/tmp python -m pytest -q)
-(cd dispatch && TMPDIR=/tmp python -m pytest -q)
-python -m unittest evals.test_run_evals
-```
+You need Git and Python 3.12. For the console you also need Node.js 24.22.1 or a
+newer 24.x. Commands are for Bash on Linux or WSL. macOS should be close, but we
+have not tested it.
 
-The **read-only contract drift check** is a separate PowerShell 7 prerequisite:
-
-```powershell
-# From the Raphael root in an approved PowerShell 7 environment:
-pwsh -File tools/sync-sandbox-contracts.ps1 -Check
-```
-
-If `pwsh` is absent in WSL, run that same command from a Windows-native
-Raphael checkout in PowerShell 7, or rely on hosted `core-ci / contracts`
-until an approved local setup is available. The fresh Windows worktree
-check passed; Windows PowerShell against the WSL UNC checkout was rejected
-by unsigned-script policy. Do not override execution policy or use elevation
-as a workaround. Python/Rust installation does not install PowerShell.
-This local limitation does not skip the hosted contract gate.
-
-For Ignis changes, from its `controller/` directory:
+Fork the repository on GitHub, then:
 
 ```bash
-cargo fmt --check
-cargo check --locked
-cargo test --locked
+git clone https://github.com/YOUR-USERNAME/Raphael.git
+cd Raphael
+git remote add upstream https://github.com/AWaleed-Ahmed/Raphael.git
+git checkout -b fix/short-name
 ```
 
-Use the existing cross-repo workflow for real-process evals and kind proof,
-not a new parallel gate. Hosted checks must pass on the PR head; local
-results do not replace them. Traces must not contain live credentials.
+### Python: `agent/` and `dispatch/`
 
-## Branch and review checklist
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install --require-hashes -r requirements-bootstrap.txt
+python -m pip install 'setuptools>=68' wheel
+python -m pip install -e 'agent[local-inference]' -e dispatch 'cryptography>=43.0'
+```
 
-- Inspect `git status`, `git log --oneline -5`, and `git branch --show-current`
-  before assuming current behavior. Preserve unrelated dirty work.
-- Start from clean, updated main and create a task branch (`feature/*`,
-  `fix/*`, or the existing `codex/*` convention). One concern per PR; never
-  force-push main/prod. See [branching rules](docs/BRANCHING.md).
-- Add both success and refusal/regression tests appropriate to the change.
-  A skipped scenario is not a passed safety proof.
-- State the actual backend, immutable fixture SHA, flags, publication mode,
-  and proof limits. Default automated publishing is dry-run with no token.
-- Update handoff/PRD when claims or requirements change. Add a newest-first
-  `D-YYYYMMDD-NN` entry to [decision.md](decision.md) for architectural or
-  safety decisions; supersede old claims explicitly rather than erase history.
-- Public contracts change in Ignis first, with a reviewed immutable release;
-  update Raphael's snapshot/pins only as appropriate and run the drift check.
-- Never move private Raphael code/configuration into public Ignis, weaken
-  secret redaction, override deterministic blocks with models, or give Ignis
-  production access. Ask before deleting clusters/files or using `sudo`.
-- Open a PR into main, get human review/approval, and wait for required CI.
-  Do not merge your own PR without that approval or enable live publishing
-  without the separate reviewed confirmation gate.
+Run the tests from the root of the repository:
+
+```bash
+export RAPHAEL_ALLOW_INSECURE_LOCAL=1
+(cd agent && python -m pytest -q)
+(cd dispatch && python -m pytest -q)
+python -m unittest evals.test_run_evals tools.tests.test_ci_workflows
+```
+
+`RAPHAEL_ALLOW_INSECURE_LOCAL=1` lets the tests call local endpoints without
+credentials. Never set it on a server. Some tests are skipped because they need
+Postgres, a cluster or a live token. That is expected, and CI runs the ones that
+need Postgres.
+
+### Console: `frontend/`
+
+```bash
+cd frontend
+nvm install && nvm use   # or install the version in .nvmrc yourself
+npm ci
+npm test
+npm run build
+```
+
+To see the console with sample data and no backend:
+
+```bash
+VITE_RAPHAEL_DEMO=1 npm run dev -- --hostname 127.0.0.1 --port 5173
+```
+
+Then open <http://127.0.0.1:5173/console/>.
+
+## Make the change
+
+- Keep it to one issue, and leave unrelated code alone.
+- Add a test that fails without your change. For safety checks, test the refusal
+  as well as the success.
+- Read [CODING_RULE.md](CODING_RULE.md) before you change diagnosis, patching or
+  publishing. In short: no guessing, no writes to production, no secrets in logs.
+- Files in `contracts/sandbox/` are copied from
+  [Ignis](https://github.com/AWaleed-Ahmed/Ignis). Changes to them start there.
+- In the console, use the colours already in `frontend/src/styles.css`, and never
+  show sample data outside demo mode.
+- You may use AI tools, but you need to understand and be able to explain what
+  you submit.
+
+## Open a pull request
+
+Push your branch to your fork and open a pull request into `main`. Write
+`Closes #123` with your issue number, say how you tested it, and add screenshots
+for visual changes.
+
+A maintainer reviews and merges it. A Vercel check may fail on pull requests from
+forks until a maintainer authorizes it. You can ignore that one.
+
+## Social Winter of Code
+
+Raphael is getting ready for [Social Winter of Code 2027](https://www.swoc.in)
+and is not a listed project yet. We'll update this page if that changes. You are
+welcome to contribute either way.
+
+Issues prepared for it have the
+[`SWoC27`](https://github.com/AWaleed-Ahmed/Raphael/labels/SWoC27) label and one
+difficulty label:
+
+| Label | Points | What to expect |
+| --- | --- | --- |
+| `Easy` | 20 | Small and well scoped |
+| `Medium` | 30 | Some reading and design |
+| `Hard` | 40 | Several parts or tricky states. Agree on an approach first |
+
+Under the SWoC rules, points come from the labels on a **merged pull request**,
+not on the issue, and you must be registered with SWoC. Maintainers add the
+labels, so you don't need to. Splitting one change into several pull requests
+won't earn more.
+
+## Be kind
+
+Everyone here follows the [code of conduct](CODE_OF_CONDUCT.md). Maintainers can
+find release and contract rules in [docs/maintaining.md](docs/maintaining.md).
