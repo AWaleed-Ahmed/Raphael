@@ -86,11 +86,12 @@ You can try the console with local demo data:
 ```bash
 cd frontend
 npm ci
-npm run dev -- --hostname 127.0.0.1 --port 5173
+VITE_RAPHAEL_DEMO=1 npm run dev -- --hostname 127.0.0.1 --port 5173
 ```
 
 Open [localhost:5173/console/](http://127.0.0.1:5173/console/); `/` serves the
-landing page. Leave `VITE_RAPHAEL_API_URL` unset for demo mode. See the [console guide](frontend/README.md) for connecting to the
+landing page. Demo mode needs `VITE_RAPHAEL_DEMO=1` and no
+`VITE_RAPHAEL_API_URL`. See the [console guide](frontend/README.md) for connecting to the
 core through a local proxy.
 
 ## Tech stack
@@ -187,8 +188,11 @@ token; see [interface authentication](interface/prd-i0-api.md).
 Run the Python suites from the repository root with the virtual environment active:
 
 ```bash
-python -m pytest -q agent/tests
-python -m pytest -q dispatch/tests
+python -m pip install 'setuptools>=68' wheel
+python -m pip install -e 'agent[local-inference]' -e dispatch 'cryptography>=43.0'
+export RAPHAEL_ALLOW_INSECURE_LOCAL=1   # tests only, never on a server
+(cd agent && python -m pytest -q)
+(cd dispatch && python -m pytest -q)
 python -m unittest evals.test_run_evals
 ```
 
@@ -247,7 +251,8 @@ optional Supabase configuration. Vite loads its own frontend environment.
 | `RAPHAEL_LLM_DIAGNOSIS`, `RAPHAEL_LLM_PATCH` | Opt in to external model assistance |
 | `RAPHAEL_LLM_PROVIDER`, `RAPHAEL_LLM_API_KEY`, `RAPHAEL_LLM_MODEL` | Provider, backend credential and optional pinned model |
 | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` or `SUPABASE_SECRET_KEY` | Optional backend catalog/telemetry access |
-| `VITE_RAPHAEL_API_URL` | Console API base; unset selects demo mode |
+| `VITE_RAPHAEL_API_URL` | Console API base, for example `/api` |
+| `VITE_RAPHAEL_DEMO` | Set to `1`, with no API base, to show sample data in local development |
 
 See [agent configuration](agent/README.md), [Supabase setup](supabase/README.md)
 and the [pilot guide](docs/pilot-install.md) for authentication and complete profiles.

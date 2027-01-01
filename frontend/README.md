@@ -14,7 +14,7 @@ cd frontend
 nvm install
 nvm use
 npm ci
-npm run dev -- --hostname 127.0.0.1 --port 5173
+VITE_RAPHAEL_DEMO=1 npm run dev -- --hostname 127.0.0.1 --port 5173
 ```
 
 Use Node 24.22.1 or a newer 24.x security release. `.nvmrc` selects the
@@ -24,7 +24,8 @@ deployment runtime after a security update; the package setting alone does
 not prove an existing deployment is patched.
 
 Open `http://127.0.0.1:5173/console/` for the console; `/` serves the landing page.
-An empty `VITE_RAPHAEL_API_URL` selects demo mode. For API data, set
+`VITE_RAPHAEL_DEMO=1` shows sample data; without it, and without an API URL, the
+console reports that it has no backend. For API data, leave it out, set
 `RAPHAEL_DEV_API_PROXY=true` and `VITE_RAPHAEL_API_URL=/api` in the shell or
 `frontend/.env.local`, then restart using the command above. Next.js forwards
 `/api/*` to `http://127.0.0.1:8091/*` only in development when opted in. See the
@@ -66,7 +67,7 @@ Routes:
 - Run filtering and search
 - Run detail with diagnosis, evidence, sandbox validation, delivery, and audit
 - Retry, escalate, and feedback actions using idempotency keys
-- Demo mode when the agent API is unavailable
+- Demo mode with sample data, only when `VITE_RAPHAEL_DEMO=1` is set
 
 The API boundary follows `interface/prd-i0-api.md` and the schemas under
 `contracts/agent/`.

@@ -210,7 +210,7 @@ Demo mode needs no API or credentials:
 ```bash
 cd "$RAPHAEL_PILOT_ROOT/raphael/frontend"
 npm ci
-npm run dev -- --hostname 127.0.0.1 --port 5173
+VITE_RAPHAEL_DEMO=1 npm run dev -- --hostname 127.0.0.1 --port 5173
 ```
 
 For live loopback API data, use a local development proxy. The shipped core does
