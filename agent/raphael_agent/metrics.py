@@ -9,6 +9,7 @@ from typing import Any, Callable
 
 from raphael_agent.store import open_run_store
 from raphael_agent.store import RunStore
+from raphael_agent.telemetry_supabase import TERMINAL_RUN_STATUSES
 from raphael_agent.timeutil import utc_now
 
 
@@ -25,9 +26,46 @@ def _parse_iso(value: str | None) -> datetime | None:
         return None
 
 
+def _finished_at(run: dict[str, Any]) -> datetime | None:
+    """Use durable terminal timestamps. Feedback and notes also change updated_at."""
+    status = run.get("status")
+    if status not in TERMINAL_RUN_STATUSES:
+        return None
+
+    terminal = (run.get("dispatch") or {}).get("terminal_message") or {}
+    if terminal.get("sent_at"):
+        return _parse_iso(terminal["sent_at"])
+    report = run.get("escalation_report") or {}
+    if status in {"escalated", "failed_closed"} and report.get("escalated_at"):
+        return _parse_iso(report["escalated_at"])
+
+    # Only the first human escalation ends a run. Later ones just add notes.
+    events = {status}
+    if status == "escalated" and run.get("terminal_reason") == "human_requested":
+        events.add("escalate")
+    elif status == "cancelled":
+        events.add("cancel")
+    elif status == "failed_closed":
+        events.add("fail_closed")
+    audit = run.get("audit_events") or []
+    for entry in audit:
+        event = entry.get("event")
+        if event in events:
+            return _parse_iso(entry.get("at"))
+        # A localization error can be recovered from. Sandbox errors end the run.
+        if status == "failed_closed" and event == "error" and entry.get("node") in {"reproduce", "validate"}:
+            return _parse_iso(entry.get("at"))
+    # Some failures, such as an unsupported sandbox mode, emit no terminal event.
+    if status == "failed_closed":
+        for entry in reversed(audit):
+            if entry.get("node") not in {"interface", "github_command"}:
+                return _parse_iso(entry.get("at"))
+    return None
+
+
 def _duration_seconds(run: dict[str, Any]) -> float | None:
     start = _parse_iso(run.get("created_at"))
-    end = _parse_iso(run.get("updated_at"))
+    end = _finished_at(run)
     if not start or not end:
         return None
     return max(0.0, (end - start).total_seconds())
