@@ -90,7 +90,7 @@ Then open <http://127.0.0.1:5173/console/>.
   you submit.
 
 ## Open a pull request
-
+before opening the pull request make sure to star the repository :)
 Push your branch to your fork and open a pull request into `main`. Write
 `Closes #123` with your issue number, say how you tested it, and add screenshots
 for visual changes.
