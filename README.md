@@ -301,10 +301,18 @@ See the [PRD](prd.md) for requirements and [handoff](handoff.md) for current evi
 
 ## Contributing
 
-Start with [CONTRIBUTING.md](CONTRIBUTING.md) and [CODING_RULE.md](CODING_RULE.md).
-Keep changes focused, include regression/refusal coverage, and preserve the
-boundary between the agent and sandbox executor. Contract changes originate
-in Ignis before Raphael updates its pinned snapshot.
+New here? [CONTRIBUTING.md](CONTRIBUTING.md) takes you from a fork to passing
+tests. Most issues need no Kubernetes cluster and no API key. A
+[good first issue](https://github.com/AWaleed-Ahmed/Raphael/labels/good%20first%20issue)
+is the best place to start: comment on it to claim it.
+
+### Social Winter of Code
+
+Raphael is getting ready for [Social Winter of Code 2027](https://www.swoc.in)
+and is not a listed project yet. Issues prepared for it are labelled
+[`SWoC27`](https://github.com/AWaleed-Ahmed/Raphael/labels/SWoC27), with `Easy`,
+`Medium` or `Hard` for the difficulty. See
+[how scoring labels work](CONTRIBUTING.md#social-winter-of-code).
 
 ## License
 
