@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from starlette.testclient import TestClient
 
 from raphael_agent.http_api.app import create_app
 from raphael_agent.metrics import summarize_store
+from raphael_agent.runs import apply_run_action
 from raphael_agent.store import RunStore
 
 
@@ -48,6 +50,69 @@ def test_summarize_store(tmp_path: Path, monkeypatch):
     assert summary["publish_modes"]["dry_run"] == 1
     assert summary["ingest_decisions"]["accepted"] == 1
     assert summary["patch_attempts_total"] == 1
+    # Neither legacy record has a reliable finish time.
+    assert summary["avg_run_duration_seconds"] is None
+
+
+def test_duration_ignores_active_runs_and_later_actions(monkeypatch):
+    store = RunStore()
+    start = "2026-08-10T12:00:00Z"
+    end = "2026-08-10T12:01:00Z"
+    store.save_run({
+        "run_id": "original",
+        "status": "success_draft_pr_ready",
+        "created_at": start,
+        "updated_at": end,
+        "audit_events": [
+            {"node": "publish_or_escalate", "event": "success_draft_pr_ready", "at": end},
+        ],
+    })
+    assert summarize_store(store)["avg_run_duration_seconds"] == 60
+
+    monkeypatch.setattr("raphael_agent.runs.utc_now", lambda: "2026-09-09T12:01:00Z")
+    for action in [
+        {"verb": "feedback", "action_id": "rate", "outcome": "accepted"},
+        {"verb": "escalate", "action_id": "note", "notes": "Follow up"},
+    ]:
+        apply_run_action("original", action, store=store)
+        assert summarize_store(store)["avg_run_duration_seconds"] == 60
+
+    store.save_run({
+        "run_id": "retry",
+        "parent_run_id": "original",
+        "status": "running",
+        "created_at": end,
+        "updated_at": "2026-08-10T12:10:00Z",
+    })
+    assert summarize_store(store)["avg_run_duration_seconds"] == 60
+
+
+@pytest.mark.parametrize("status, evidence", [
+    ("cancelled", {"audit_events": [{"event": "cancel", "at": "2026-08-10T12:00:30Z"}]}),
+    ("escalated", {"terminal_reason": "human_requested", "audit_events": [
+        {"event": "escalate", "at": "2026-08-10T12:00:30Z"},
+        {"event": "escalate", "at": "2026-08-12T12:00:00Z"},
+    ]}),
+    ("escalated", {"escalation_report": {"escalated_at": "2026-08-10T12:00:30Z"}}),
+    ("failed_closed", {"audit_events": [
+        {"node": "localize", "event": "error", "at": "2026-08-10T12:00:05Z"},
+        {"node": "publish_or_escalate", "event": "fail_closed", "at": "2026-08-10T12:00:30Z"},
+    ]}),
+    ("failed_closed", {"audit_events": [
+        {"node": "validate", "event": "error", "at": "2026-08-10T12:00:30Z"},
+    ]}),
+    ("success_draft_pr_ready", {"dispatch": {"terminal_message": {"sent_at": "2026-08-10T12:00:30Z"}}}),
+])
+def test_duration_uses_terminal_transition(status, evidence):
+    store = RunStore()
+    store.save_run({
+        "run_id": "finished",
+        "status": status,
+        "created_at": "2026-08-10T12:00:00Z",
+        "updated_at": "2026-08-12T12:00:00Z",
+        **evidence,
+    })
+    assert summarize_store(store)["avg_run_duration_seconds"] == 30
 
 
 def test_metrics_endpoint(tmp_path: Path, monkeypatch):
