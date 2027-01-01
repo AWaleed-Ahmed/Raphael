@@ -1,0 +1,46 @@
+name: Bug report
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Security problem? Please [report it privately](https://github.com/AWaleed-Ahmed/Raphael/security/advisories/new) instead.
+        Remove tokens, keys and private repository names before you post logs.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we see it ourselves?
+      placeholder: |
+        1. Start the console in demo mode
+        2. Open ...
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where is it?
+      options:
+        - Console
+        - Core (agent or dispatch)
+        - Docs
+        - VS Code extension
+        - Tests or CI
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: Or "hosted", if you use the hosted Raphael.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots

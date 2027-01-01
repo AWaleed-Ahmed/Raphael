@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security problem
+    url: https://github.com/AWaleed-Ahmed/Raphael/security/advisories/new
+    about: Please report vulnerabilities privately, never in a public issue.
+  - name: Report a problem with Ignis
+    url: https://github.com/AWaleed-Ahmed/Ignis/issues
+    about: Ignis is the connector that runs sandboxes in your cluster.
