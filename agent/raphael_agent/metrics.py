@@ -47,13 +47,19 @@ def _finished_at(run: dict[str, Any]) -> datetime | None:
         events.add("cancel")
     elif status == "failed_closed":
         events.add("fail_closed")
-    for entry in run.get("audit_events") or []:
+    audit = run.get("audit_events") or []
+    for entry in audit:
         event = entry.get("event")
         if event in events:
             return _parse_iso(entry.get("at"))
         # A localization error can be recovered from. Sandbox errors end the run.
         if status == "failed_closed" and event == "error" and entry.get("node") in {"reproduce", "validate"}:
             return _parse_iso(entry.get("at"))
+    # Some failures, such as an unsupported sandbox mode, emit no terminal event.
+    if status == "failed_closed":
+        for entry in reversed(audit):
+            if entry.get("node") not in {"interface", "github_command"}:
+                return _parse_iso(entry.get("at"))
     return None
 
 

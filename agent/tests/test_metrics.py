@@ -9,7 +9,7 @@ from starlette.testclient import TestClient
 
 from raphael_agent.http_api.app import create_app
 from raphael_agent.metrics import summarize_store
-from raphael_agent.runs import apply_run_action
+from raphael_agent.runs import apply_run_action, create_run
 from raphael_agent.store import RunStore
 
 
@@ -85,6 +85,32 @@ def test_duration_ignores_active_runs_and_later_actions(monkeypatch):
         "updated_at": "2026-08-10T12:10:00Z",
     })
     assert summarize_store(store)["avg_run_duration_seconds"] == 60
+
+
+def test_failed_closed_duration_uses_last_graph_event(monkeypatch):
+    monkeypatch.setenv("RAPHAEL_MANUAL_RUN_GRAPH", "1")
+    monkeypatch.setenv("RAPHAEL_DISPATCH_BRIDGE_ENABLED", "0")
+    monkeypatch.delenv("RAPHAEL_AGENT_SANDBOX_MODE", raising=False)
+    store = RunStore()
+    created = create_run({
+        "trigger_kind": "manual_ui",
+        "action_id": "manual-default",
+        "repository": {"owner": "raphael", "name": "demo"},
+        "commit_sha": "abcdef1234567",
+    }, store=store)
+    run = store.get_run(created["run_id"])
+    assert run["status"] == "failed_closed"
+    assert run["terminal_reason"] == "sandbox_mode_unsupported"
+    assert summarize_store(store)["avg_run_duration_seconds"] is not None
+
+    run["created_at"] = "2026-08-10T12:00:00Z"
+    run["audit_events"][-1]["at"] = "2026-08-10T12:00:30Z"
+    run["audit_events"].extend([
+        {"node": "interface", "event": "feedback", "at": "2026-08-11T12:00:00Z"},
+        {"node": "github_command", "event": "escalate", "at": "2026-08-12T12:00:00Z"},
+    ])
+    store.save_run(run)
+    assert summarize_store(store)["avg_run_duration_seconds"] == 30
 
 
 @pytest.mark.parametrize("status, evidence", [

@@ -27,6 +27,11 @@ test("the Overview strip shows runs, outcomes, average time and verdicts, with n
   assert.ok(!/trend|vs |last week|↑|↓|%\s*(up|down)/i.test(html));
 });
 
+test("average time describes completion even when finished runs have no timing", () => {
+  assert.match(metricsStrip({ metrics }), /Start to finish/);
+  assert.match(metricsStrip({ metrics: { ...metrics, avg_run_duration_seconds: null } }), /No timing data/);
+});
+
 test("empty and failing metrics say so instead of inventing numbers", () => {
   assert.match(metricsStrip({ loading: true }), /Loading run figures/);
   const failed = metricsStrip({ error: "boom" });

@@ -56,7 +56,7 @@ export function metricsStrip({ metrics = null, error = "", loading = false } = {
     stat("Runs", count(summary.runs), `${count(summary.patchAttempts)} patch attempts`, sym("cube"), "accent"),
     stat("Fixes ready", count(summary.fixes), share, ZAP, "accent"),
     stat("Needed a person", count(summary.needsPerson), `${count(summary.escalated)} escalated · ${count(summary.failed)} failed closed`, sym("user"), "risk"),
-    stat("Average run time", summary.duration || "None yet", summary.duration ? "Start to last update" : "No finished runs", sym("clock-counter-clockwise"), "attention"),
+    stat("Average run time", summary.duration || "None yet", summary.duration ? "Start to finish" : "No timing data", sym("clock-counter-clockwise"), "attention"),
   ].join("")}</dl><p class="stat-note">Verdicts: ${verdicts}${error ? ` · <button type="button" class="link-button" data-action="reload-metrics">Couldn’t refresh, try again</button>` : ""}</p>`;
 }
 
