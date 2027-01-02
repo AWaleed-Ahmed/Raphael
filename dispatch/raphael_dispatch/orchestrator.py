@@ -194,13 +194,47 @@ class Orchestrator:
         owner = str(source.get("owner") or (pieces[-2] if len(pieces) > 1 else "customer"))
         return {"owner": owner, "name": name, "clone_url": clone_url}
 
+    _EXTERNAL_TERMINAL_STATUSES = frozenset({"cancelled", "escalated"})
+
+    @staticmethod
+    def _preserve_external_terminal(state: dict[str, Any], stored: dict[str, Any]) -> None:
+        state["status"] = stored["status"]
+        if stored.get("terminal_reason") is not None:
+            state["terminal_reason"] = stored["terminal_reason"]
+        for field in ("audit_events", "feedback_history", "updated_at"):
+            if field in stored:
+                state[field] = stored[field]
+
+    def _sync_external_terminal(self, state: dict[str, Any], *, allow_destroy: bool = True) -> list[dict[str, Any]] | None:
+        """Reconcile an in-memory job with external cancel/escalate written via apply_run_action()."""
+        if self.store is None:
+            return None
+        stored = self.store.get_run(state["run_id"])
+        if stored is None or stored.get("status") not in self._EXTERNAL_TERMINAL_STATUSES:
+            return None
+        self._preserve_external_terminal(state, stored)
+        final_status = "cancelled" if stored["status"] == "cancelled" else "escalated"
+        dispatch = state.setdefault("dispatch", {})
+        if dispatch.get("stage") == "terminal":
+            terminal = dispatch.get("terminal_message")
+            return [terminal] if terminal else []
+        if allow_destroy and state.get("sandbox_id") and dispatch.get("stage") != "destroy_sandbox":
+            action = self._issue_action(state, "destroy_sandbox", {"reason": final_status})
+            return [action]
+        if dispatch.get("stage") == "destroy_sandbox":
+            return None
+        return [self._terminal(state, final_status)]
+
     def _save(self, state: dict[str, Any]) -> None:
+        assert self.store is not None
+        stored = self.store.get_run(state["run_id"])
+        if stored is not None and stored.get("status") in self._EXTERNAL_TERMINAL_STATUSES:
+            self._preserve_external_terminal(state, stored)
         failure = escalation_failure_updates(state)
         if failure:
             state.update(failure)
             self._terminal(state, "failed")
         state["updated_at"] = self._now()
-        assert self.store is not None
         durable = {k: v for k, v in state.items() if k != "rendered_files"}
         self.store.save_run(durable)
 
@@ -277,6 +311,10 @@ class Orchestrator:
                 and any(existing.get(key) != value for key, value in ownership.items())
             ):
                 raise OrchestrationError("job_id belongs to a different tenant")
+            synced = self._sync_external_terminal(existing)
+            if synced is not None:
+                self._save(existing)
+                return {"messages": synced, "idempotent_replay": True}
             if existing.get("dispatch", {}).get("patch_payloads_omitted"):
                 return {"messages": [self._lost_patch_context(existing)], "idempotent_replay": True}
             pending = existing.get("dispatch", {}).get("pending_action")
@@ -298,12 +336,19 @@ class Orchestrator:
 
     @state_transaction
     def tenant_jobs(self, tenant_id: str) -> list[dict[str, Any]]:
-        return [
-            state for state in self.jobs.values()
-            if state.get("tenant_id") == tenant_id
-            and state.get("dispatch", {}).get("stage") != "terminal"
-            and state.get("dispatch", {}).get("pending_action") is not None
-        ]
+        active: list[dict[str, Any]] = []
+        for state in self.jobs.values():
+            if state.get("tenant_id") != tenant_id:
+                continue
+            synced = self._sync_external_terminal(state)
+            if synced is not None:
+                self._save(state)
+            if (
+                state.get("dispatch", {}).get("stage") != "terminal"
+                and state.get("dispatch", {}).get("pending_action") is not None
+            ):
+                active.append(state)
+        return active
 
     @state_transaction
     def next_tenant_action(
@@ -485,6 +530,11 @@ class Orchestrator:
         if failure:
             state.update(failure)
             messages = [self._terminal(state, "failed")]
+        elif stage == "destroy_sandbox":
+            final_status = "cancelled" if state.get("status") == "cancelled" else "escalated"
+            messages = [self._terminal(state, final_status)]
+        elif (ext_messages := self._sync_external_terminal(state)) is not None:
+            messages = ext_messages
         elif payload["status"] != "ok":
             messages = self._handle_failed_result(state, stage, payload)
         elif stage == "create_sandbox":
@@ -650,8 +700,10 @@ class Orchestrator:
             "observe_failure": "observe_failure",
             "run_validation": "run_validation",
             "finalize_result": "finalize_result",
+            "destroy_sandbox": "destroy_sandbox",
         }.get(verb, verb)
-        state["status"] = "running"
+        if state.get("status") not in self._EXTERNAL_TERMINAL_STATUSES:
+            state["status"] = "running"
         return action
 
     def _terminal(self, state: dict[str, Any], final_status: str) -> dict[str, Any]:

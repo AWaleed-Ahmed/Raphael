@@ -635,3 +635,67 @@ def test_mock_cluster_backend_still_works_outside_production(tmp_path: Path, mon
     created["cluster_backend"] = "mock"
     messages = orchestrator.receive_result(result_for(action, result=created))["messages"]
     assert messages[0]["payload"]["verb"] == "deploy_revision"
+
+
+@pytest.mark.parametrize(("verb", "expected_status"), [("cancel", "cancelled"), ("escalate", "escalated")])
+def test_cancel_or_escalate_before_claim_stops_job_without_overwriting_status(
+    tmp_path: Path, verb: str, expected_status: str
+) -> None:
+    from raphael_agent.runs import apply_run_action
+
+    orchestrator = make_orchestrator(tmp_path)
+    job = job_envelope()
+    job_id = job["payload"]["job_id"]
+    orchestrator.intake(job, tenant_id="tenant-a")
+
+    apply_run_action(
+        job_id,
+        {"action_id": f"act-{verb}", "verb": verb, "notes": "operator stopped run"},
+        store=orchestrator.store,
+    )
+    assert orchestrator.store.get_run(job_id)["status"] == expected_status
+
+    next_msg = orchestrator.next_tenant_action("tenant-a", "conn-1")
+    assert next_msg == {"messages": [], "pending": False}
+
+    persisted = orchestrator.store.get_run(job_id)
+    assert persisted["status"] == expected_status
+    assert persisted["dispatch"]["stage"] == "terminal"
+    assert persisted["dispatch"]["terminal_message"]["payload"]["final_status"] == expected_status
+
+
+def test_cancel_during_active_sandbox_triggers_destroy_sandbox_then_terminal(tmp_path: Path) -> None:
+    from raphael_agent.runs import apply_run_action
+
+    orchestrator = make_orchestrator(tmp_path)
+    job = job_envelope()
+    job_id = job["payload"]["job_id"]
+    orchestrator.intake(job, tenant_id="tenant-a")
+
+    first = orchestrator.next_tenant_action("tenant-a", "conn-1")["messages"][0]
+    orchestrator.receive_result(result_for(first, result=create_result(job_id)), connector_id="conn-1")
+    assert orchestrator.store.get_run(job_id)["sandbox_id"] == "sb-1"
+
+    apply_run_action(job_id, {"action_id": "act-cancel-live", "verb": "cancel"}, store=orchestrator.store)
+
+    cleanup = orchestrator.next_tenant_action("tenant-a", "conn-1")
+    assert cleanup["pending"] is True
+    destroy_action = cleanup["messages"][0]
+    assert destroy_action["payload"]["verb"] == "destroy_sandbox"
+    assert destroy_action["payload"]["args"] == {"reason": "cancelled"}
+    assert orchestrator.store.get_run(job_id)["status"] == "cancelled"
+
+    end = orchestrator.receive_result(
+        result_for(
+            destroy_action,
+            result={"sandbox_id": "sb-1", "status": "destroyed", "destroyed_at": "2027-01-02T10:00:00Z"},
+        ),
+        connector_id="conn-1",
+    )["messages"]
+    assert len(end) == 1
+    assert end[0]["kind"] == "terminal"
+    assert end[0]["payload"]["final_status"] == "cancelled"
+    assert end[0]["payload"]["instructions"] == "discard_local_copy"
+    assert orchestrator.store.get_run(job_id)["status"] == "cancelled"
+    assert orchestrator.next_tenant_action("tenant-a", "conn-1") == {"messages": [], "pending": False}
+
