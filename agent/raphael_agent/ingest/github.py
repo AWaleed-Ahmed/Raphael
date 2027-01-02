@@ -23,7 +23,11 @@ from raphael_agent.ingest.normalize import (
     normalize_github_issue,
     normalize_github_workflow_run,
 )
-from raphael_agent.publish.config import base_branch, github_api_base, github_token
+from raphael_agent.publish.config import (
+    base_branch,
+    github_api_base,
+    parse_positive_installation_id,
+)
 
 
 class WebhookAuthError(Exception):
@@ -64,10 +68,15 @@ def github_scope(payload: dict[str, Any]) -> InterfacePrincipal | None:
     Installations recorded from GitHub App webhooks win; the operator-owned
     RAPHAEL_GITHUB_INSTALLATIONS mapping is the fallback outside db mode.
     """
-    installation_id = (payload.get("installation") or {}).get("id")
+    inst_obj = payload.get("installation")
+    installation_id = (
+        parse_positive_installation_id(inst_obj.get("id"))
+        if isinstance(inst_obj, dict)
+        else None
+    )
     repo = payload.get("repository") or {}
     full_name = f"{(repo.get('owner') or {}).get('login')}/{repo.get('name')}".lower()
-    if isinstance(installation_id, int):
+    if installation_id is not None:
         tenant = open_identity_store().tenant_for_repo(installation_id, full_name)
         if tenant is not None:
             return InterfacePrincipal(tenant, "producer", (full_name,))
@@ -77,7 +86,7 @@ def github_scope(payload: dict[str, Any]) -> InterfacePrincipal | None:
     if not raw and os.environ.get("RAPHAEL_ALLOW_INSECURE_LOCAL") == "1":
         return None
     try:
-        installation = str((payload.get("installation") or {}).get("id") or "")
+        installation = str(installation_id or "")
         repo = payload.get("repository") or {}
         owner = repo.get("owner") or {}
         name = f"{owner.get('login')}/{repo.get('name')}".lower()
@@ -101,9 +110,29 @@ def github_scope(payload: dict[str, Any]) -> InterfacePrincipal | None:
         raise WebhookAuthError("installation or repository is not authorized") from None
 
 
-def _resolve_default_branch_sha(owner: str, repo: str, branch: str | None) -> str | None:
+def _resolve_default_branch_sha(
+    owner: str,
+    repo: str,
+    branch: str | None,
+    *,
+    installation_id: int | None = None,
+    tenant_id: str | None = None,
+) -> str | None:
     """Best-effort HEAD sha for default branch when issue body omits raphael-sha."""
-    token = github_token()
+    from raphael_agent.publish.config import (
+        InstallationRequired,
+        token_for_tenant_or_installation,
+    )
+
+    try:
+        token = token_for_tenant_or_installation(
+            tenant_id=tenant_id,
+            installation_id=installation_id,
+        )
+    except InstallationRequired:
+        return default_commit_sha_fallback()
+    except Exception:  # noqa: BLE001 — fail closed without leaking token
+        return default_commit_sha_fallback()
     if not token:
         return default_commit_sha_fallback()
     branch_name = branch or base_branch()
@@ -221,7 +250,23 @@ def parse_github_webhook(
                 name = repo.get("name")
                 default_branch = repo.get("default_branch")
                 if owner and name:
-                    sha = _resolve_default_branch_sha(str(owner), str(name), default_branch)
+                    inst_obj = payload.get("installation")
+                    inst_id = (
+                        parse_positive_installation_id(inst_obj.get("id"))
+                        if isinstance(inst_obj, dict)
+                        else None
+                    )
+                    sha = _resolve_default_branch_sha(
+                        str(owner),
+                        str(name),
+                        default_branch,
+                        installation_id=inst_id,
+                        tenant_id=(
+                            str(identity.ownership["tenant_id"])
+                            if identity is not None and identity.ownership.get("tenant_id")
+                            else None
+                        ),
+                    )
             if not sha:
                 return (
                     None,

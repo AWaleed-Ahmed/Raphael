@@ -104,17 +104,18 @@ def _post(
     issue_number: int,
     body: str,
     poster: CommentPoster | None,
+    *,
+    run: dict[str, Any] | None = None,
 ) -> bool:
     if poster is not None:
         return poster(owner, repo, issue_number, body) is not None
-    from raphael_agent.publish.config import github_token
+    from raphael_agent.publish.config import publisher_for_run
 
-    if not github_token():
+    publisher = publisher_for_run(run)
+    if publisher is None:
         return False
     try:
-        from raphael_agent.publish.github_client import GitHubPublisher
-
-        GitHubPublisher().create_issue_comment(
+        publisher.create_issue_comment(
             owner, repo, issue_number=issue_number, body=body
         )
         return True
@@ -201,7 +202,7 @@ def maybe_emit_terminal_comment(
     posted = False
     if target is not None:
         owner, name, number = target
-        posted = _post(owner, name, number, reply, poster)
+        posted = _post(owner, name, number, reply, poster, run=run)
 
     _mark_emitted(store, run_id, status, posted=posted)
     latest = store.get_run(run_id)

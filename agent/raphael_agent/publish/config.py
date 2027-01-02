@@ -124,6 +124,107 @@ def github_token_for_run(run: dict[str, Any]) -> str | None:
     return github_token()
 
 
+def parse_positive_installation_id(value: Any) -> int | None:
+    """Return a positive integer installation ID, rejecting booleans and non-positive values."""
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if value > 0 else None
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        try:
+            parsed = int(text)
+        except ValueError:
+            return None
+        return parsed if parsed > 0 else None
+    return None
+
+
+def github_token_for_installation(installation_id: int | str | None) -> str | None:
+    """Resolve a GitHub token for a webhook installation without falling back to another tenant."""
+    pat = os.environ.get("RAPHAEL_GITHUB_TOKEN") or os.environ.get("GITHUB_TOKEN") or None
+    if pat:
+        return pat
+    if installation_id is not None:
+        inst = parse_positive_installation_id(installation_id)
+        if inst is None:
+            return None
+        try:
+            from raphael_agent.publish.github_app import (
+                app_key_configured,
+                fetch_installation_token,
+            )
+
+            if app_key_configured():
+                return fetch_installation_token(installation=inst)
+        except Exception:  # noqa: BLE001 — fail closed, never leak token or fall back
+            return None
+        return None
+    return github_token()
+
+
+def token_for_tenant_or_installation(
+    *,
+    tenant_id: str | None = None,
+    installation_id: int | str | None = None,
+) -> str | None:
+    """Resolve token for a known DB tenant, else verified webhook installation_id, else global."""
+    pat = os.environ.get("RAPHAEL_GITHUB_TOKEN") or os.environ.get("GITHUB_TOKEN") or None
+    if pat:
+        return pat
+    if tenant_id:
+        from raphael_agent.publish.github_app import app_key_configured
+
+        if app_key_configured():
+            from raphael_agent.identity import open_identity_store
+
+            known, _installation = open_identity_store().tenant_installation(str(tenant_id))
+            if known:
+                return github_token_for_run({"tenant_id": tenant_id})
+    return github_token_for_installation(installation_id)
+
+
+def publisher_for_run(run: dict[str, Any] | None = None):
+    """Build a ``GitHubPublisher`` scoped strictly to ``run``'s tenant installation.
+
+    Returns ``None`` (fail closed, no GitHub call) when a known tenant lacks an
+    installation or no token is available.
+    """
+    token: str | None
+    try:
+        token = github_token_for_run(run) if run is not None else github_token()
+    except InstallationRequired:
+        return None
+    except Exception:  # noqa: BLE001 — fail closed
+        return None
+    if not token:
+        return None
+    try:
+        from raphael_agent.publish.github_client import GitHubPublisher
+
+        return GitHubPublisher(token=token)
+    except Exception:  # noqa: BLE001 — fail closed
+        return None
+
+
+def has_live_github_auth() -> bool:
+    """True when either a global token/installation or an active tenant installation is configured."""
+    if github_token():
+        return True
+    try:
+        from raphael_agent.publish.github_app import app_key_configured
+
+        if app_key_configured():
+            from raphael_agent.identity import open_identity_store
+
+            return open_identity_store().has_active_installation()
+    except Exception:  # noqa: BLE001 — fail closed
+        return False
+    return False
+
+
 def github_api_base() -> str:
     return os.environ.get("RAPHAEL_GITHUB_API_BASE", "https://api.github.com").rstrip(
         "/"
