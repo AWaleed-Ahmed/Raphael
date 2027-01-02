@@ -101,9 +101,30 @@ def github_scope(payload: dict[str, Any]) -> InterfacePrincipal | None:
         raise WebhookAuthError("installation or repository is not authorized") from None
 
 
-def _resolve_default_branch_sha(owner: str, repo: str, branch: str | None) -> str | None:
+def _resolve_default_branch_sha(
+    owner: str,
+    repo: str,
+    branch: str | None,
+    *,
+    installation_id: int | None = None,
+    tenant_id: str | None = None,
+) -> str | None:
     """Best-effort HEAD sha for default branch when issue body omits raphael-sha."""
-    token = github_token()
+    from raphael_agent.publish.config import (
+        InstallationRequired,
+        github_token_for_installation,
+        github_token_for_run,
+    )
+
+    try:
+        if tenant_id:
+            token = github_token_for_run({"tenant_id": tenant_id})
+        else:
+            token = github_token_for_installation(installation_id)
+    except InstallationRequired:
+        return default_commit_sha_fallback()
+    except Exception:  # noqa: BLE001 — fail closed without leaking token
+        return default_commit_sha_fallback()
     if not token:
         return default_commit_sha_fallback()
     branch_name = branch or base_branch()
@@ -221,7 +242,23 @@ def parse_github_webhook(
                 name = repo.get("name")
                 default_branch = repo.get("default_branch")
                 if owner and name:
-                    sha = _resolve_default_branch_sha(str(owner), str(name), default_branch)
+                    raw_inst = (payload.get("installation") or {}).get("id")
+                    inst_id = (
+                        raw_inst
+                        if isinstance(raw_inst, int) and not isinstance(raw_inst, bool)
+                        else None
+                    )
+                    sha = _resolve_default_branch_sha(
+                        str(owner),
+                        str(name),
+                        default_branch,
+                        installation_id=inst_id,
+                        tenant_id=(
+                            str(identity.ownership["tenant_id"])
+                            if identity is not None and identity.ownership.get("tenant_id")
+                            else None
+                        ),
+                    )
             if not sha:
                 return (
                     None,

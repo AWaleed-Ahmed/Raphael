@@ -55,7 +55,7 @@ def upsert_sticky_footer(
         except Exception:  # noqa: BLE001
             listed = False
     else:
-        publisher = _publisher_or_none()
+        publisher = _publisher_or_none(run)
         if publisher is not None:
             try:
                 comments = publisher.list_issue_comments(
@@ -75,7 +75,7 @@ def upsert_sticky_footer(
         posted = False
         if comment_id_i is not None:
             posted = _update(
-                owner, repo, comment_id_i, reply, updater=updater
+                owner, repo, comment_id_i, reply, updater=updater, run=run
             )
         return {
             "decision": "updated" if posted else "rendered",
@@ -93,7 +93,7 @@ def upsert_sticky_footer(
             "action": "none",
         }
 
-    created = _create(owner, repo, number, reply, poster=poster)
+    created = _create(owner, repo, number, reply, poster=poster, run=run)
     return {
         "decision": "created" if created else "rendered",
         "reply": reply,
@@ -103,17 +103,10 @@ def upsert_sticky_footer(
     }
 
 
-def _publisher_or_none():
-    from raphael_agent.publish.config import github_token
+def _publisher_or_none(run: dict[str, Any] | None = None):
+    from raphael_agent.publish.config import publisher_for_run
 
-    if not github_token():
-        return None
-    try:
-        from raphael_agent.publish.github_client import GitHubPublisher
-
-        return GitHubPublisher()
-    except Exception:  # noqa: BLE001
-        return None
+    return publisher_for_run(run)
 
 
 def _create(
@@ -123,10 +116,11 @@ def _create(
     body: str,
     *,
     poster: CommentPoster | None,
+    run: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     if poster is not None:
         return poster(owner, repo, issue_number, body)
-    publisher = _publisher_or_none()
+    publisher = _publisher_or_none(run)
     if publisher is None:
         return None
     try:
@@ -144,10 +138,11 @@ def _update(
     body: str,
     *,
     updater: CommentUpdater | None,
+    run: dict[str, Any] | None = None,
 ) -> bool:
     if updater is not None:
         return updater(owner, repo, comment_id, body) is not None
-    publisher = _publisher_or_none()
+    publisher = _publisher_or_none(run)
     if publisher is None:
         return False
     try:

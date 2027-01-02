@@ -124,6 +124,65 @@ def github_token_for_run(run: dict[str, Any]) -> str | None:
     return github_token()
 
 
+def github_token_for_installation(installation_id: int | str | None) -> str | None:
+    """Resolve a GitHub token for a webhook installation without falling back to another tenant."""
+    pat = os.environ.get("RAPHAEL_GITHUB_TOKEN") or os.environ.get("GITHUB_TOKEN") or None
+    if pat:
+        return pat
+    if installation_id is not None:
+        try:
+            from raphael_agent.publish.github_app import (
+                app_key_configured,
+                fetch_installation_token,
+            )
+
+            if app_key_configured():
+                return fetch_installation_token(installation=int(installation_id))
+        except Exception:  # noqa: BLE001 — fail closed, never leak token or fall back
+            return None
+        return None
+    return github_token()
+
+
+def publisher_for_run(run: dict[str, Any] | None = None):
+    """Build a ``GitHubPublisher`` scoped strictly to ``run``'s tenant installation.
+
+    Returns ``None`` (fail closed, no GitHub call) when a known tenant lacks an
+    installation or no token is available.
+    """
+    token: str | None
+    try:
+        token = github_token_for_run(run) if run is not None else github_token()
+    except InstallationRequired:
+        return None
+    except Exception:  # noqa: BLE001 — fail closed
+        return None
+    if not token:
+        return None
+    try:
+        from raphael_agent.publish.github_client import GitHubPublisher
+
+        return GitHubPublisher(token=token)
+    except Exception:  # noqa: BLE001 — fail closed
+        return None
+
+
+def has_live_github_auth() -> bool:
+    """True when either a global token/installation or an active tenant installation is configured."""
+    if github_token():
+        return True
+    try:
+        from raphael_agent.publish.github_app import app_key_configured
+
+        if app_key_configured():
+            from raphael_agent.identity import open_identity_store
+
+            return open_identity_store().has_active_installation()
+    except Exception:  # noqa: BLE001 — fail closed
+        return False
+    return False
+
+
 def github_api_base() -> str:
     return os.environ.get("RAPHAEL_GITHUB_API_BASE", "https://api.github.com").rstrip(
         "/"

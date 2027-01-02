@@ -103,17 +103,32 @@ def _post_comment(
     issue_number: int,
     body: str,
     poster: CommentPoster | None,
+    tenant_id: str | None = None,
+    installation_id: int | None = None,
 ) -> dict[str, Any] | None:
     if poster is not None:
         return poster(owner, repo, issue_number, body)
-    from raphael_agent.publish.config import github_token
+    from raphael_agent.publish.config import (
+        github_token_for_installation,
+        publisher_for_run,
+    )
 
-    if not github_token():
+    if tenant_id:
+        publisher = publisher_for_run({"tenant_id": tenant_id})
+    else:
+        token = github_token_for_installation(installation_id)
+        if not token:
+            return None
+        try:
+            from raphael_agent.publish.github_client import GitHubPublisher
+
+            publisher = GitHubPublisher(token=token)
+        except Exception:  # noqa: BLE001
+            return None
+    if publisher is None:
         return None
     try:
-        from raphael_agent.publish.github_client import GitHubPublisher
-
-        return GitHubPublisher().create_issue_comment(
+        return publisher.create_issue_comment(
             owner, repo, issue_number=issue_number, body=body
         )
     except Exception:  # noqa: BLE001 — webhook must not 5xx on comment post
@@ -216,6 +231,28 @@ def handle_issue_comment_event(
     actor = _login(comment.get("user") or {}) or _login(sender)
     if scope is not None and comment_id:
         comment_id = f"{scope.namespace}:{comment_id}"
+
+    if poster is None and (scope is not None or (payload.get("installation") or {}).get("id") is not None):
+        raw_inst = (payload.get("installation") or {}).get("id")
+        inst_id = raw_inst if isinstance(raw_inst, int) and not isinstance(raw_inst, bool) else None
+        tenant_id = (
+            str(scope.ownership["tenant_id"])
+            if scope is not None and scope.ownership.get("tenant_id")
+            else None
+        )
+
+        def _scoped_poster(o: str, r: str, n: int, b: str) -> dict[str, Any] | None:
+            return _post_comment(
+                owner=o,
+                repo=r,
+                issue_number=n,
+                body=b,
+                poster=None,
+                tenant_id=tenant_id,
+                installation_id=inst_id,
+            )
+
+        poster = _scoped_poster
 
     if _is_self_comment(comment, sender):
         return {"decision": "ignored", "reason": "bot self-comment"}

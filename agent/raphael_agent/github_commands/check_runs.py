@@ -110,21 +110,18 @@ def _repo_and_sha(run: dict[str, Any]) -> tuple[str, str, str] | None:
     return owner, name, sha
 
 
-def _client(explicit: CheckRunClient | None) -> CheckRunClient | None:
+def _client(
+    explicit: CheckRunClient | None,
+    *,
+    run: dict[str, Any] | None = None,
+) -> CheckRunClient | None:
     if explicit is not None:
         return explicit
     if _CLIENT_OVERRIDE is not None:
         return _CLIENT_OVERRIDE
-    from raphael_agent.publish.config import github_token
+    from raphael_agent.publish.config import publisher_for_run
 
-    if not github_token():
-        return None
-    try:
-        from raphael_agent.publish.github_client import GitHubPublisher
-
-        return GitHubPublisher()
-    except Exception:  # noqa: BLE001
-        return None
+    return publisher_for_run(run)
 
 
 def _active_patch(run: dict[str, Any]) -> dict[str, Any] | None:
@@ -277,7 +274,7 @@ def _start(
             "phase": existing.get("phase"),
         }
 
-    ops = _client(client)
+    ops = _client(client, run=run)
     if ops is None:
         return {"decision": "skipped", "reason": "no_github_client", "run_id": run_id}
 
@@ -332,7 +329,7 @@ def _complete(
     if conclusion not in {"neutral", "success"}:
         conclusion = "neutral"
     output = render_check_output(run, in_progress=False)
-    ops = _client(client)
+    ops = _client(client, run=run)
     if ops is None:
         return {
             "decision": "skipped",

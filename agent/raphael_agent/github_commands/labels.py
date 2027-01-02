@@ -67,13 +67,12 @@ def apply_terminal_labels(
         labeler(owner, repo, number, wanted)
         posted = True
     else:
-        from raphael_agent.publish.config import github_token
+        from raphael_agent.publish.config import publisher_for_run
 
-        if github_token():
+        publisher = publisher_for_run(run)
+        if publisher is not None:
             try:
-                from raphael_agent.publish.github_client import GitHubPublisher
-
-                GitHubPublisher().add_issue_labels(
+                publisher.add_issue_labels(
                     owner, repo, issue_number=number, labels=wanted
                 )
                 posted = True

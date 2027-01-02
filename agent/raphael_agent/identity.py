@@ -435,6 +435,19 @@ class IdentityStore:
             conn.close()
         return (False, None) if row is None else (True, row["installation_id"])
 
+    def has_active_installation(self) -> bool:
+        """True when at least one active tenant has a GitHub App installation ID."""
+        conn = self._connect(create=False)
+        if conn is None:
+            return False
+        try:
+            row = conn.execute(
+                "SELECT 1 FROM tenants WHERE status = 'active' AND installation_id IS NOT NULL LIMIT 1"
+            ).fetchone()
+        finally:
+            conn.close()
+        return row is not None
+
     def tenant_status(self, tenant_id: str) -> str | None:
         conn = self._connect(create=False)
         if conn is None:

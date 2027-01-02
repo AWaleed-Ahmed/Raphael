@@ -14,6 +14,8 @@ from raphael_agent.publish.config import (
     effective_publish_mode,
     failure_class_from_run,
     github_token,
+    github_token_for_run,
+    has_live_github_auth,
     live_publish_failure_classes,
     partner_mode,
     publish_mode,
@@ -40,7 +42,11 @@ def live_publish_allowed(run: dict[str, Any]) -> bool:
     fc = failure_class_from_run(run)
     if not fc or fc not in allowed:
         return False
-    if not github_token():
+    try:
+        token = github_token_for_run(run)
+    except Exception:  # noqa: BLE001 — fail closed
+        return False
+    if not token:
         return False
     return effective_publish_mode(run) == "live"
 
@@ -147,12 +153,12 @@ def go_nogo_checks(*, require_token_for_live: bool = True) -> list[GuardrailChec
         )
     )
     if partner == "allowlist" and publish_mode() == "live" and not empty_allow:
-        has_token = bool(github_token())
+        has_token = has_live_github_auth()
         checks.append(
             GuardrailCheck(
                 id="live_token_present",
                 ok=has_token if require_token_for_live else True,
-                detail="RAPHAEL_GITHUB_TOKEN required for live draft PRs"
+                detail="RAPHAEL_GITHUB_TOKEN or active GitHub App installation required for live draft PRs"
                 if not has_token
                 else "GitHub token present",
             )
