@@ -109,22 +109,27 @@ def _post_comment(
     if poster is not None:
         return poster(owner, repo, issue_number, body)
     from raphael_agent.publish.config import (
-        github_token_for_installation,
-        publisher_for_run,
+        InstallationRequired,
+        token_for_tenant_or_installation,
     )
 
-    if tenant_id:
-        publisher = publisher_for_run({"tenant_id": tenant_id})
-    else:
-        token = github_token_for_installation(installation_id)
-        if not token:
-            return None
-        try:
-            from raphael_agent.publish.github_client import GitHubPublisher
+    try:
+        token = token_for_tenant_or_installation(
+            tenant_id=tenant_id,
+            installation_id=installation_id,
+        )
+    except InstallationRequired:
+        return None
+    except Exception:  # noqa: BLE001
+        return None
+    if not token:
+        return None
+    try:
+        from raphael_agent.publish.github_client import GitHubPublisher
 
-            publisher = GitHubPublisher(token=token)
-        except Exception:  # noqa: BLE001
-            return None
+        publisher = GitHubPublisher(token=token)
+    except Exception:  # noqa: BLE001
+        return None
     if publisher is None:
         return None
     try:
@@ -232,9 +237,15 @@ def handle_issue_comment_event(
     if scope is not None and comment_id:
         comment_id = f"{scope.namespace}:{comment_id}"
 
-    if poster is None and (scope is not None or (payload.get("installation") or {}).get("id") is not None):
-        raw_inst = (payload.get("installation") or {}).get("id")
-        inst_id = raw_inst if isinstance(raw_inst, int) and not isinstance(raw_inst, bool) else None
+    from raphael_agent.publish.config import parse_positive_installation_id
+
+    inst_obj = payload.get("installation")
+    inst_id = (
+        parse_positive_installation_id(inst_obj.get("id"))
+        if isinstance(inst_obj, dict)
+        else None
+    )
+    if poster is None and (scope is not None or inst_id is not None):
         tenant_id = (
             str(scope.ownership["tenant_id"])
             if scope is not None and scope.ownership.get("tenant_id")

@@ -48,6 +48,7 @@ def upsert_sticky_footer(
     owner, repo, number = target
     comments: list[dict[str, Any]] = []
     listed = False
+    publisher = None
     if lister is not None:
         try:
             comments = list(lister(owner, repo, number) or [])
@@ -75,7 +76,13 @@ def upsert_sticky_footer(
         posted = False
         if comment_id_i is not None:
             posted = _update(
-                owner, repo, comment_id_i, reply, updater=updater, run=run
+                owner,
+                repo,
+                comment_id_i,
+                reply,
+                updater=updater,
+                run=run,
+                publisher=publisher,
             )
         return {
             "decision": "updated" if posted else "rendered",
@@ -93,7 +100,15 @@ def upsert_sticky_footer(
             "action": "none",
         }
 
-    created = _create(owner, repo, number, reply, poster=poster, run=run)
+    created = _create(
+        owner,
+        repo,
+        number,
+        reply,
+        poster=poster,
+        run=run,
+        publisher=publisher,
+    )
     return {
         "decision": "created" if created else "rendered",
         "reply": reply,
@@ -117,10 +132,11 @@ def _create(
     *,
     poster: CommentPoster | None,
     run: dict[str, Any] | None = None,
+    publisher=None,
 ) -> dict[str, Any] | None:
     if poster is not None:
         return poster(owner, repo, issue_number, body)
-    publisher = _publisher_or_none(run)
+    publisher = publisher if publisher is not None else _publisher_or_none(run)
     if publisher is None:
         return None
     try:
@@ -139,10 +155,11 @@ def _update(
     *,
     updater: CommentUpdater | None,
     run: dict[str, Any] | None = None,
+    publisher=None,
 ) -> bool:
     if updater is not None:
         return updater(owner, repo, comment_id, body) is not None
-    publisher = _publisher_or_none(run)
+    publisher = publisher if publisher is not None else _publisher_or_none(run)
     if publisher is None:
         return False
     try:

@@ -13,14 +13,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "e2e"))
 from fake_github import FakeGitHub  # noqa: E402
 
 from raphael_agent.github_commands.auto_comments import maybe_emit_terminal_comment  # noqa: E402
-from raphael_agent.github_commands.check_runs import maybe_start_check_run  # noqa: E402
+from raphael_agent.github_commands.check_runs import (  # noqa: E402
+    maybe_complete_check_run,
+    maybe_start_check_run,
+)
 from raphael_agent.github_commands.handler import handle_issue_comment_event  # noqa: E402
 from raphael_agent.github_commands.labels import apply_terminal_labels  # noqa: E402
 from raphael_agent.github_commands.sticky import upsert_sticky_footer  # noqa: E402
-from raphael_agent.guardrails import go_nogo_checks  # noqa: E402
+from raphael_agent.guardrails import go_nogo_checks, live_publish_allowed  # noqa: E402
 from raphael_agent.access import InterfacePrincipal  # noqa: E402
 from raphael_agent.identity import IdentityStore  # noqa: E402
-from raphael_agent.ingest.github import _resolve_default_branch_sha  # noqa: E402
+from raphael_agent.ingest.github import _resolve_default_branch_sha, github_scope  # noqa: E402
 from raphael_agent.publish.config import (  # noqa: E402
     github_token_for_installation,
     has_live_github_auth,
@@ -212,17 +215,86 @@ def test_labels_sticky_comments_check_runs_and_ingest_use_own_installation(
     }
 
 
-def test_known_tenant_without_installation_makes_zero_github_calls(env_with_fake_gh):
+def test_known_tenant_without_installation_makes_zero_github_calls(env_with_fake_gh, monkeypatch):
     fake, _tmp = env_with_fake_gh
+    monkeypatch.setenv("RAPHAEL_GITHUB_INSTALLATION_ID", "11")
     run_store = open_run_store()
     run_none = _make_run("t-none", "acme", "api", 99)
     run_store.save_run(run_none)
 
     assert publisher_for_run(run_none) is None
+    assert live_publish_allowed(run_none) is False
     assert apply_terminal_labels(run_none, target=("acme", "api", 99))["posted"] is False
     assert maybe_emit_terminal_comment(run_none, store=run_store)["comment_posted"] is False
+    assert upsert_sticky_footer(run_none, target=("acme", "api", 99))["decision"] == "skipped"
     assert maybe_start_check_run(run_none, store=run_store)["decision"] == "skipped"
+    assert maybe_complete_check_run(run_none, store=run_store)["decision"] == "skipped"
+    assert _resolve_default_branch_sha("acme", "api", "main", tenant_id="t-none") is None
+
+    res = handle_issue_comment_event(
+        {
+            "action": "created",
+            "installation": {"id": 11},
+            "repository": {"name": "api", "owner": {"login": "acme"}},
+            "issue": {"number": 99},
+            "comment": {
+                "id": 999,
+                "body": "/raphael status",
+                "user": {"login": "alice"},
+                "author_association": "MEMBER",
+            },
+            "sender": {"login": "alice"},
+        },
+        delivery_id="d-none",
+        store=run_store,
+        scope=InterfacePrincipal("t-none", "producer", ("acme/api",)),
+    )
+    assert res["decision"] != "ignored"
     assert _tokens_exchanged(fake) == []
+
+
+def test_rejects_non_positive_or_bool_and_non_dict_installation(env_with_fake_gh, monkeypatch):
+    fake, _tmp = env_with_fake_gh
+    monkeypatch.setenv("RAPHAEL_GITHUB_INSTALLATION_ID", "11")
+    assert github_token_for_installation(0) is None
+    assert github_token_for_installation(-5) is None
+    assert github_token_for_installation(False) is None
+    assert github_token_for_installation(True) is None
+    assert _tokens_exchanged(fake) == []
+
+    monkeypatch.setenv("RAPHAEL_ALLOW_INSECURE_LOCAL", "1")
+    assert github_scope({"installation": "bad-value", "repository": {"name": "api", "owner": {"login": "acme"}}}) is None
+
+    run_store = open_run_store()
+    res = handle_issue_comment_event(
+        {
+            "action": "created",
+            "installation": "bad-value",
+            "repository": {"name": "api", "owner": {"login": "acme"}},
+            "issue": {"number": 1},
+            "comment": {"id": 1, "body": "hello", "user": {"login": "alice"}},
+            "sender": {"login": "alice"},
+        },
+        delivery_id="d-bad-inst",
+        store=run_store,
+    )
+    assert res["decision"] == "ignored"
+
+
+def test_sticky_footer_exchanges_token_once(env_with_fake_gh, monkeypatch):
+    from raphael_agent.publish.github_client import GitHubPublisher
+
+    fake, _tmp = env_with_fake_gh
+    monkeypatch.setattr(GitHubPublisher, "list_issue_comments", lambda self, o, r, *, issue_number: [])
+    monkeypatch.setattr(
+        GitHubPublisher,
+        "create_issue_comment",
+        lambda self, o, r, *, issue_number, body: {"id": 1, "body": body},
+    )
+    run_acme = _make_run("t-acme", "acme", "api", 10)
+    res = upsert_sticky_footer(run_acme, target=("acme", "api", 10))
+    assert res["posted"] is True
+    assert len(_tokens_exchanged(fake)) == 1
 
 
 def test_guardrails_live_token_present_recognizes_active_installations(env_with_fake_gh):

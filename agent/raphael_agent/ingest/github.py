@@ -23,7 +23,11 @@ from raphael_agent.ingest.normalize import (
     normalize_github_issue,
     normalize_github_workflow_run,
 )
-from raphael_agent.publish.config import base_branch, github_api_base, github_token
+from raphael_agent.publish.config import (
+    base_branch,
+    github_api_base,
+    parse_positive_installation_id,
+)
 
 
 class WebhookAuthError(Exception):
@@ -64,10 +68,15 @@ def github_scope(payload: dict[str, Any]) -> InterfacePrincipal | None:
     Installations recorded from GitHub App webhooks win; the operator-owned
     RAPHAEL_GITHUB_INSTALLATIONS mapping is the fallback outside db mode.
     """
-    installation_id = (payload.get("installation") or {}).get("id")
+    inst_obj = payload.get("installation")
+    installation_id = (
+        parse_positive_installation_id(inst_obj.get("id"))
+        if isinstance(inst_obj, dict)
+        else None
+    )
     repo = payload.get("repository") or {}
     full_name = f"{(repo.get('owner') or {}).get('login')}/{repo.get('name')}".lower()
-    if isinstance(installation_id, int):
+    if installation_id is not None:
         tenant = open_identity_store().tenant_for_repo(installation_id, full_name)
         if tenant is not None:
             return InterfacePrincipal(tenant, "producer", (full_name,))
@@ -77,7 +86,7 @@ def github_scope(payload: dict[str, Any]) -> InterfacePrincipal | None:
     if not raw and os.environ.get("RAPHAEL_ALLOW_INSECURE_LOCAL") == "1":
         return None
     try:
-        installation = str((payload.get("installation") or {}).get("id") or "")
+        installation = str(installation_id or "")
         repo = payload.get("repository") or {}
         owner = repo.get("owner") or {}
         name = f"{owner.get('login')}/{repo.get('name')}".lower()
@@ -112,15 +121,14 @@ def _resolve_default_branch_sha(
     """Best-effort HEAD sha for default branch when issue body omits raphael-sha."""
     from raphael_agent.publish.config import (
         InstallationRequired,
-        github_token_for_installation,
-        github_token_for_run,
+        token_for_tenant_or_installation,
     )
 
     try:
-        if tenant_id:
-            token = github_token_for_run({"tenant_id": tenant_id})
-        else:
-            token = github_token_for_installation(installation_id)
+        token = token_for_tenant_or_installation(
+            tenant_id=tenant_id,
+            installation_id=installation_id,
+        )
     except InstallationRequired:
         return default_commit_sha_fallback()
     except Exception:  # noqa: BLE001 — fail closed without leaking token
@@ -242,10 +250,10 @@ def parse_github_webhook(
                 name = repo.get("name")
                 default_branch = repo.get("default_branch")
                 if owner and name:
-                    raw_inst = (payload.get("installation") or {}).get("id")
+                    inst_obj = payload.get("installation")
                     inst_id = (
-                        raw_inst
-                        if isinstance(raw_inst, int) and not isinstance(raw_inst, bool)
+                        parse_positive_installation_id(inst_obj.get("id"))
+                        if isinstance(inst_obj, dict)
                         else None
                     )
                     sha = _resolve_default_branch_sha(
